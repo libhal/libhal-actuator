@@ -24,7 +24,7 @@ conan create v2 --version=latest -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
 conan build v2/demos -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
 ```
 
-The `rc_servo` demo drives a servo on PB1 (TIM3 CH4) at 50 Hz.
+The `rc_servo` demo drives a servo on PB1 (TIM3 CH4) at 50 Hz, from 0 to 90 degrees.
 
 ## 🏗️ Building Demos
 

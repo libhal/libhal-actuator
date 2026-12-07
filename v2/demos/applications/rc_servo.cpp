@@ -20,14 +20,13 @@ import hal;
 import hal.util;
 import hal.actuator;
 
-// Sweeps a 90 degree hobby servo from one end to the other and back, in
-// 0.0125 rev (4.5 degree) steps, at 50 Hz: 1000 us pulses at 0 rev, 2000 us at
-// 0.25 rev. Holds 2 seconds at each end and the middle, then goes limp for 2
-// seconds.
+// Sweeps a 90 degree hobby servo from one end to the other and back, in 4.5
+// degree steps, at 50 Hz: 1000 us pulses at 0 degrees, 2000 us at 90 degrees.
+// Holds 2 seconds at each end and the middle, then goes limp for 2 seconds.
 void application()
 {
   using namespace std::chrono_literals;
-  using namespace mp_units::si::unit_symbols;
+  using mp_units::si::unit_symbols::Hz;
   using namespace mp_units::angular::unit_symbols;
 
   auto console = resources::console();
@@ -37,15 +36,13 @@ void application()
   hal::actuator::rc_servo servo(resources::servo_pwm());
 
   while (true) {
-    for (auto const position : { 0.0f, 0.125f, 0.25f }) {
-      hal::print<48>(*console,
-                     "[rc_servo] hold %d/1000 rev\n",
-                     static_cast<int>(position * 1000.0f));
-      servo.position(position * rev);
+    for (auto const degrees : { 0, 45, 90 }) {
+      hal::print<48>(*console, "[rc_servo] hold %d degrees\n", degrees);
+      servo.position(static_cast<float>(degrees) * deg);
       hal::sleep_for(2s);
     }
     for (int step = 20; step >= 0; step--) {
-      servo.position(static_cast<float>(step) * 0.0125f * rev);
+      servo.position(static_cast<float>(step) * 4.5f * deg);
       hal::sleep_for(50ms);
     }
     hal::write(*console, "[rc_servo] limp\n");
