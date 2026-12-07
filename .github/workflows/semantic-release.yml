@@ -29,6 +29,6 @@ jobs:
   release:
     uses: libhal/ci/.github/workflows/semantic_release.yml@5.x.y
     with:
-      lines: '[{"major": 1, "dir": "v1"}]'
+      lines: '[{"major": 1, "dir": "v1"}, {"major": 2, "dir": "v2"}]'
     secrets:
       release_token: ${{ secrets.SEMANTIC_RELEASE }}
