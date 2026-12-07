@@ -27,23 +27,23 @@ namespace hal::actuator {
  * `settings::max_pulse` at `settings::max_position`, in a straight line
  * between them.
  *
- * The driver only accepts a `hal::pwm16_channel`, therefore it cannot set the 
- * PWM frequency, since every channel of the `hal::pwm16` shares it. Set it on 
- * the `hal::pwm16` first. The standard frequency that works with most RC 
+ * The driver only accepts a `hal::pwm16_channel`, therefore it cannot set the
+ * PWM frequency, since every channel of the `hal::pwm16` shares it. Set it on
+ * the `hal::pwm16` first. The standard frequency that works with most RC
  * servos is 50 Hz.
  *
- * The driver sets the pulse width regardless of the frequency. If the pulse 
- * is wider than the PWM period, the duty cycle clamps at 100%. Positions 
+ * The driver sets the pulse width regardless of the frequency. If the pulse
+ * is wider than the PWM period, the duty cycle clamps at 100%. Positions
  * outside the settings' range clamp to its nearest end.
  *
  * Usage:
  *
  * ```cpp
- * using namespace mp_units::si::unit_symbols;
+ * using mp_units::si::unit_symbols::Hz;
  * using namespace mp_units::angular::unit_symbols;
  * pca9685.frequency(50 * Hz);
  * hal::actuator::rc_servo servo(pca9685.channels()[0]);
- * servo.position(0.125f * rev);  // 45 degrees
+ * servo.position(45 * deg);
  * ```
  *
  * The output stays low until the first `position()` or `enable(true)`.
@@ -60,9 +60,9 @@ public:
   struct settings
   {
     /// The position `min_pulse` moves the servo to
-    hal::revolutions min_position = 0.0f * mp_units::angular::revolution;
+    hal::revolutions min_position = 0 * mp_units::angular::degree;
     /// The position `max_pulse` moves the servo to
-    hal::revolutions max_position = 0.25f * mp_units::angular::revolution;
+    hal::revolutions max_position = 90 * mp_units::angular::degree;
     /// The pulse width for `min_position`
     std::chrono::microseconds min_pulse{ 1000 };
     /// The pulse width for `max_position`
