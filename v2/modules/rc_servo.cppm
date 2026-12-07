@@ -29,7 +29,11 @@ namespace hal::actuator {
  *
  * The driver doesn't set the PWM frequency, since every channel of a
  * `hal::pwm16` shares it. Set it on the `hal::pwm16` first, usually to 50 Hz.
- * The driver reads it whenever it sets a pulse width.
+ * Whatever the frequency, the driver aims for the pulse width: it reads the
+ * frequency whenever it sends a pulse and sets the duty cycle that gives that
+ * width. If the pulse is wider than the PWM period, the duty cycle clamps at
+ * 100% and the output stays high. Positions outside the settings' range clamp
+ * to its nearest end.
  *
  * Usage:
  *

@@ -118,6 +118,20 @@ void rc_servo_test()
     expect(that % duty_of(1000, 330) == *pwm.duty[0]);
   };
 
+  "position() clamps at 100% when the pulse is wider than the period"_test =
+    []() {
+      // Setup
+      fake_pwm16 pwm;
+      pwm.frequency(1000 * Hz);
+      rc_servo servo(pwm.channels()[0]);
+
+      // Exercise
+      servo.position(0.25f * rev);
+
+      // Verify
+      expect(that % 65535 == *pwm.duty[0]);
+    };
+
   "position() works with a reversed range"_test = []() {
     // Setup
     fake_pwm16 pwm;
