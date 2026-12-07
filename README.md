@@ -17,6 +17,15 @@ Each directory is built, tested and released on its own. `v2/` is being ported
 from `v1/` one driver at a time and is released as alphas until every driver
 is ported. The commands below are for `v1/`.
 
+To build the v2 demos, create the package, then build `v2/demos`:
+
+```bash
+conan create v2 --version=latest -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
+conan build v2/demos -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
+```
+
+The `rc_servo` demo drives a servo on PB1 (TIM3 CH4) at 50 Hz.
+
 ## 🏗️ Building Demos
 
 To build demos, start at the root of the repo and execute the following command:

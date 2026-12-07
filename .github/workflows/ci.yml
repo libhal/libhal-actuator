@@ -127,6 +127,43 @@ jobs:
       platform_profile: hal/mcu/stm32f103c8
     secrets: inherit
 
+  demo_check_v2:
+    needs: changes
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.v2 == 'true'
+    name: 🐉 LLVM v2 demos ${{ matrix.platform }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - stm32f103c8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 📥 Install Conan 2.33.0
+        run: pipx install conan==2.33.0
+
+      - name: 📡 Install libhal conan config
+        run: conan config install https://github.com/libhal/conan-config2.git
+
+      - name: 📡 Set up libhal
+        run: conan hal setup
+
+      - name: 📦 Create libhal-actuator/latest for ${{ matrix.platform }}
+        run: >-
+          conan create v2 --version=latest
+          -pr:a hal/tc/llvm-23 -pr:h hal/mcu/${{ matrix.platform }}
+          --build=missing
+
+      - name: 🏗️ Build demos for ${{ matrix.platform }}
+        run: >-
+          conan build v2/demos
+          -pr:a hal/tc/llvm-23 -pr:h hal/mcu/${{ matrix.platform }}
+          --build=missing
+
   # Single required status check for branch protection. Passes when every
   # needed job either succeeded or was skipped because its directory was
   # untouched.
@@ -138,6 +175,7 @@ jobs:
       - library_check_v1
       - deployment_check_v1
       - deployment_check_v2
+      - demo_check_v2
       - demo_check_lpc4074
       - demo_check_lpc4078
       - demo_check_stm32f103c8
