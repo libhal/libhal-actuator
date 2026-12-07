@@ -1,0 +1,99 @@
+// Copyright 2026 Khalil Estell and the libhal contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+export module hal.actuator:rc_servo;
+
+import std;
+
+import hal;
+
+namespace hal::actuator {
+/**
+ * @brief Hobby RC servo driven by the pulse width of one PWM output
+ *
+ * The servo reads the width of each pulse and moves to the position that
+ * width stands for: `settings::min_pulse` at `settings::min_position` up to
+ * `settings::max_pulse` at `settings::max_position`, in a straight line
+ * between them.
+ *
+ * The driver only accepts a `hal::pwm16_channel`, therefore it cannot set the 
+ * PWM frequency, since every channel of the `hal::pwm16` shares it. Set it on 
+ * the `hal::pwm16` first. The standard frequency that works with most RC 
+ * servos is 50 Hz.
+ *
+ * The driver sets the pulse width regardless of the frequency. If the pulse 
+ * is wider than the PWM period, the duty cycle clamps at 100%. Positions 
+ * outside the settings' range clamp to its nearest end.
+ *
+ * Usage:
+ *
+ * ```cpp
+ * using namespace mp_units::si::unit_symbols;
+ * using namespace mp_units::angular::unit_symbols;
+ * pca9685.frequency(50 * Hz);
+ * hal::actuator::rc_servo servo(pca9685.channels()[0]);
+ * servo.position(0.125f * rev);  // 45 degrees
+ * ```
+ *
+ * The output stays low until the first `position()` or `enable(true)`.
+ */
+export class rc_servo final : public hal::basic_servo
+{
+public:
+  /**
+   * @brief How pulse widths map to positions
+   *
+   * Check the servo's documentation. The defaults suit most hobby servos with
+   * a 90 degree range.
+   */
+  struct settings
+  {
+    /// The position `min_pulse` moves the servo to
+    hal::revolutions min_position = 0.0f * mp_units::angular::revolution;
+    /// The position `max_pulse` moves the servo to
+    hal::revolutions max_position = 0.25f * mp_units::angular::revolution;
+    /// The pulse width for `min_position`
+    std::chrono::microseconds min_pulse{ 1000 };
+    /// The pulse width for `max_position`
+    std::chrono::microseconds max_pulse{ 2000 };
+  };
+
+  /**
+   * @brief Create a driver for the servo on one PWM output
+   *
+   * Doesn't change the output.
+   *
+   * @param p_pwm - the output the servo's signal wire is on
+   * @param p_settings - how pulse widths map to positions
+   */
+  rc_servo(hal::pwm16_channel p_pwm, settings const& p_settings);
+
+  /// Construct with the default settings.
+  explicit rc_servo(hal::pwm16_channel p_pwm);
+
+private:
+  /// `false` stops the pulses, so most servos go limp. `true` sends the last
+  /// position again, or the middle of the range if none was set.
+  void driver_enable(bool p_state) override;
+  /// Clamps the position to the settings' range and sends its pulse width.
+  void driver_position(hal::revolutions p_position) override;
+  position_range_t driver_position_range() override;
+
+  void send_pulse() const;
+
+  hal::pwm16_channel m_pwm;
+  settings m_settings;
+  hal::revolutions m_position;
+};
+}  // namespace hal::actuator

@@ -21,3 +21,5 @@
  */
 
 export module hal.actuator;
+
+export import :rc_servo;
