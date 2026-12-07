@@ -13,19 +13,19 @@ pumps, and anything else that can kinetically moves something.
 To build demos, start at the root of the repo and execute the following command:
 
 ```bash
-conan build demos -pr lpc4078 -pr arm-gcc-12.3
+conan build v1/demos -pr lpc4078 -pr arm-gcc-12.3
 ```
 
 or for the `lpc4074`
 
 ```bash
-conan build demos -pr lpc4074 -pr arm-gcc-12.3
+conan build v1/demos -pr lpc4074 -pr arm-gcc-12.3
 ```
 
 or for the `stm32f103c8`
 
 ```bash
-conan build demos -pr stm32f103c8 -pr arm-gcc-12.3
+conan build v1/demos -pr stm32f103c8 -pr arm-gcc-12.3
 ```
 
 ## 📦 Building The Library Package Demos
@@ -72,7 +72,7 @@ target_link_libraries(app.elf PRIVATE libhal::actuator)
 Replace `app.elf` with the name of your executable.
 
 The available headers for your app or library will exist in the
-[`include/libhal-actuator/`](./include/libhal-actuator) directory.
+[`v1/include/libhal-actuator/`](./v1/include/libhal-actuator) directory.
 
 ## Contributing
 
