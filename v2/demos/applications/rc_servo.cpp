@@ -38,11 +38,11 @@ void application()
   while (true) {
     for (auto const degrees : { 0, 45, 90 }) {
       hal::print<48>(*console, "[rc_servo] hold %d degrees\n", degrees);
-      servo.position(static_cast<float>(degrees) * deg);
+      servo.position(degrees * deg);
       hal::sleep_for(2s);
     }
-    for (int step = 20; step >= 0; step--) {
-      servo.position(static_cast<float>(step) * 4.5f * deg);
+    for (float degrees = 90.0f; degrees >= 0.0f; degrees -= 4.5f) {
+      servo.position(degrees * deg);
       hal::sleep_for(50ms);
     }
     hal::write(*console, "[rc_servo] limp\n");
