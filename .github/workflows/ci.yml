@@ -37,6 +37,7 @@ jobs:
       pull-requests: read
     outputs:
       v1: ${{ steps.filter.outputs.v1 }}
+      v2: ${{ steps.filter.outputs.v2 }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -45,6 +46,9 @@ jobs:
           filters: |
             v1:
               - "v1/**"
+              - ".github/workflows/ci.yml"
+            v2:
+              - "v2/**"
               - ".github/workflows/ci.yml"
 
   library_check_v1:
@@ -67,6 +71,21 @@ jobs:
     with:
       dir: v1
       macos_timeout_minutes: 10
+    secrets: inherit
+
+  # Builds the package and runs its unit tests and test_package.
+  deployment_check_v2:
+    needs: changes
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.v2 == 'true'
+    uses: libhal/ci/.github/workflows/package_and_upload_all.yml@5.x.y
+    with:
+      modules_support_needed: true
+      coroutine_support_needed: false
+      dir: v2
+      llvm_profile: hal/tc/llvm-23
+      conan_version: 2.33.0  # first release that knows clang 23
     secrets: inherit
 
   demo_check_lpc4074:
@@ -118,6 +137,7 @@ jobs:
       - changes
       - library_check_v1
       - deployment_check_v1
+      - deployment_check_v2
       - demo_check_lpc4074
       - demo_check_lpc4078
       - demo_check_stm32f103c8
