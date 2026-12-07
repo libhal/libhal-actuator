@@ -27,13 +27,14 @@ namespace hal::actuator {
  * `settings::max_pulse` at `settings::max_position`, in a straight line
  * between them.
  *
- * The driver doesn't set the PWM frequency, since every channel of a
- * `hal::pwm16` shares it. Set it on the `hal::pwm16` first, usually to 50 Hz.
- * Whatever the frequency, the driver aims for the pulse width: it reads the
- * frequency whenever it sends a pulse and sets the duty cycle that gives that
- * width. If the pulse is wider than the PWM period, the duty cycle clamps at
- * 100% and the output stays high. Positions outside the settings' range clamp
- * to its nearest end.
+ * The driver only accepts a `hal::pwm16_channel`, therefore it cannot set the 
+ * PWM frequency, since every channel of the `hal::pwm16` shares it. Set it on 
+ * the `hal::pwm16` first. The standard frequency that works with most RC 
+ * servos is 50 Hz.
+ *
+ * The driver sets the pulse width regardless of the frequency. If the pulse 
+ * is wider than the PWM period, the duty cycle clamps at 100%. Positions 
+ * outside the settings' range clamp to its nearest end.
  *
  * Usage:
  *
