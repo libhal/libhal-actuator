@@ -39,6 +39,7 @@ class demos(ConanFile):
         self.requires("libhal-actuator/latest")
         self.requires("libhal/[>=5.0.0-alpha.31 <6, include_prerelease]")
         self.requires("libhal-util/[>=6.0.0-alpha.17 <7, include_prerelease]")
+        self.requires("libexcept/[>=0.1.14 <0.2]")
         self.requires(
             "libhal-arm-mcu/[>=2.0.0-alpha.6 <3, include_prerelease]")
 

@@ -20,7 +20,7 @@ import hal;
 import hal.actuator;
 
 namespace {
-using namespace mp_units::si::unit_symbols;
+using mp_units::si::unit_symbols::Hz;
 using namespace mp_units::angular::unit_symbols;
 using hal::actuator::rc_servo;
 
@@ -80,11 +80,11 @@ void rc_servo_test()
     rc_servo servo(pwm.channels()[1]);
 
     // Exercise + Verify
-    servo.position(0.0f * rev);
+    servo.position(0 * deg);
     expect(that % duty_of(1000, 50) == *pwm.duty[1]);
-    servo.position(0.125f * rev);
+    servo.position(45 * deg);
     expect(that % duty_of(1500, 50) == *pwm.duty[1]);
-    servo.position(0.25f * rev);
+    servo.position(90 * deg);
     expect(that % duty_of(2000, 50) == *pwm.duty[1]);
     expect(not pwm.duty[0].has_value());
   };
@@ -95,9 +95,9 @@ void rc_servo_test()
     rc_servo servo(pwm.channels()[0]);
 
     // Exercise + Verify
-    servo.position(-1.0f * rev);
+    servo.position(-360 * deg);
     expect(that % duty_of(1000, 50) == *pwm.duty[0]);
-    servo.position(1.0f * rev);
+    servo.position(360 * deg);
     expect(that % duty_of(2000, 50) == *pwm.duty[0]);
   };
 
@@ -106,13 +106,13 @@ void rc_servo_test()
     fake_pwm16 pwm;
     pwm.frequency(330 * Hz);
     rc_servo servo(pwm.channels()[0],
-                   { .min_position = -0.25f * rev,
-                     .max_position = 0.25f * rev,
+                   { .min_position = -90 * deg,
+                     .max_position = 90 * deg,
                      .min_pulse = std::chrono::microseconds(500),
                      .max_pulse = std::chrono::microseconds(2500) });
 
     // Exercise
-    servo.position(-0.125f * rev);
+    servo.position(-45 * deg);
 
     // Verify
     expect(that % duty_of(1000, 330) == *pwm.duty[0]);
@@ -126,7 +126,7 @@ void rc_servo_test()
       rc_servo servo(pwm.channels()[0]);
 
       // Exercise
-      servo.position(0.25f * rev);
+      servo.position(90 * deg);
 
       // Verify
       expect(that % 65535 == *pwm.duty[0]);
@@ -136,14 +136,14 @@ void rc_servo_test()
     // Setup
     fake_pwm16 pwm;
     rc_servo servo(pwm.channels()[0],
-                   { .min_position = 0.25f * rev, .max_position = 0.0f * rev });
+                   { .min_position = 90 * deg, .max_position = 0 * deg });
 
     // Exercise + Verify
-    servo.position(0.25f * rev);
+    servo.position(90 * deg);
     expect(that % duty_of(1000, 50) == *pwm.duty[0]);
-    servo.position(0.5f * rev);
+    servo.position(180 * deg);
     expect(that % duty_of(1000, 50) == *pwm.duty[0]);
-    servo.position(0.0f * rev);
+    servo.position(0 * deg);
     expect(that % duty_of(2000, 50) == *pwm.duty[0]);
   };
 
@@ -151,7 +151,7 @@ void rc_servo_test()
     // Setup
     fake_pwm16 pwm;
     rc_servo servo(pwm.channels()[0]);
-    servo.position(0.25f * rev);
+    servo.position(90 * deg);
 
     // Exercise + Verify
     servo.enable(false);
@@ -176,14 +176,14 @@ void rc_servo_test()
     // Setup
     fake_pwm16 pwm;
     rc_servo servo(pwm.channels()[0],
-                   { .min_position = 0.5f * rev, .max_position = 0.0f * rev });
+                   { .min_position = 180 * deg, .max_position = 0 * deg });
 
     // Exercise
     auto const range = servo.position_range();
 
     // Verify
-    expect(range.min == 0.0f * rev);
-    expect(range.max == 0.5f * rev);
+    expect(range.min == 0 * deg);
+    expect(range.max == 180 * deg);
   };
 }
 }  // namespace
