@@ -170,10 +170,10 @@ public:
    * @throws hal::timed_out - if the motor doesn't reply within the reply
    * timeout
    */
-  rmd_drc(hal::can_transceiver& p_transceiver [[clang::lifetimebound]],
-          hal::can_interrupt& p_interrupt [[clang::lifetimebound]],
-          hal::steady_clock& p_clock [[clang::lifetimebound]],
-          hal::basic_lock& p_lock [[clang::lifetimebound]],
+  rmd_drc(hal::ref<hal::can_transceiver> p_transceiver [[clang::lifetimebound]],
+          hal::ref<hal::can_interrupt> p_interrupt [[clang::lifetimebound]],
+          hal::ref<hal::steady_clock> p_clock [[clang::lifetimebound]],
+          hal::ref<hal::basic_lock> p_lock [[clang::lifetimebound]],
           settings const& p_settings);
 
   rmd_drc(rmd_drc const&) = delete;
@@ -255,9 +255,9 @@ private:
   /// Wait until the last command sent has its reply. The lock must be held.
   void wait_for_reply();
 
-  hal::can_transceiver* m_transceiver;
-  hal::steady_clock* m_clock;
-  hal::basic_lock* m_lock;
+  hal::ref<hal::can_transceiver> m_transceiver;
+  hal::ref<hal::steady_clock> m_clock;
+  hal::ref<hal::basic_lock> m_lock;
   hal::notifier m_notifier;
   feedback_t m_feedback{};
   hal::u64 m_deadline = 0;

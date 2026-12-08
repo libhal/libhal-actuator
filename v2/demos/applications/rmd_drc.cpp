@@ -59,9 +59,9 @@ void application()
     hal::can_mask{ .id = 0x140, .mask = 0x7E0 });
 
   static hal::no_op_lock single_context;
-  hal::actuator::rmd_drc drc(*resources::can_transceiver(),
-                             *resources::can_interrupt(),
-                             *resources::clock(),
+  hal::actuator::rmd_drc drc(resources::can_transceiver(),
+                             resources::can_interrupt(),
+                             resources::clock(),
                              single_context,
                              { .id = 1, .gear_ratio = 6.0f });
   hal::write(*console, "[rmd_drc] motor 1 is running\n");

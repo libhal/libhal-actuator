@@ -82,18 +82,18 @@ constexpr hal::byte reply_to(hal::byte p_command)
 }
 }  // namespace
 
-rmd_drc::rmd_drc(hal::can_transceiver& p_transceiver,
-                 hal::can_interrupt& p_interrupt,
-                 hal::steady_clock& p_clock,
-                 hal::basic_lock& p_lock,
+rmd_drc::rmd_drc(hal::ref<hal::can_transceiver> p_transceiver,
+                 hal::ref<hal::can_interrupt> p_interrupt,
+                 hal::ref<hal::steady_clock> p_clock,
+                 hal::ref<hal::basic_lock> p_lock,
                  settings const& p_settings)
-  : m_transceiver(&p_transceiver)
-  , m_clock(&p_clock)
-  , m_lock(&p_lock)
+  : m_transceiver(p_transceiver)
+  , m_clock(p_clock)
+  , m_lock(p_lock)
   , m_reply_timeout(p_settings.reply_timeout)
   , m_gear_ratio(p_settings.gear_ratio)
   , m_id(base_id + p_settings.id)
-  , m_subscription(p_interrupt.on_receive(
+  , m_subscription(p_interrupt->on_receive(
       *this,
       hal::can_receive_filter{ .id = m_id, .mask = 0x1FFF'FFFF }))
 {
