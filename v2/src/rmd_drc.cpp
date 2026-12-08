@@ -131,12 +131,17 @@ void rmd_drc::velocity(hal::rpm p_speed)
   });
 }
 
+namespace {
+/// Positions count 0.01 degrees: 36,000 steps per turn of the motor shaft.
+constexpr float steps_per_revolution = 36'000.0f;
+/// Speeds in whole degrees per second: 6 per rpm
+constexpr float degrees_per_second_per_rpm = 6.0f;
+constexpr auto revolutions_per_minute =
+  mp_units::angular::revolution / mp_units::si::minute;
+}  // namespace
+
 void rmd_drc::position(hal::revolutions p_position, hal::rpm p_max_speed)
 {
-  // Positions count 0.01 degrees: 36,000 steps per turn of the motor shaft.
-  constexpr float steps_per_revolution = 36'000.0f;
-  // The speed limit counts whole degrees per second: 6 per rpm.
-  constexpr float degrees_per_second_per_rpm = 6.0f;
   auto const position =
     saturate<hal::i32>(p_position.numerical_value_in(p_position.unit) *
                        m_gear_ratio * steps_per_revolution);
@@ -234,6 +239,89 @@ void rmd_drc::wait_for_reply()
        frequency);
     (void)operation.block_for(hal::time_duration(nanoseconds));
   }
+}
+
+rmd_drc::velocity_servo::velocity_servo(
+  hal::ref<rmd_drc> p_drc,
+  hal::velocity_servo::settings const& p_settings)
+  : m_drc(p_drc)
+  , m_velocity(p_settings.velocity)
+{
+  driver_configure(p_settings);
+}
+
+void rmd_drc::velocity_servo::driver_enable(bool p_state)
+{
+  m_drc->system_control(p_state ? system::running : system::off);
+}
+
+void rmd_drc::velocity_servo::driver_position(
+  hal::revolutions p_target_position)
+{
+  m_drc->position(p_target_position, m_velocity);
+}
+
+hal::basic_servo::position_range_t
+rmd_drc::velocity_servo::driver_position_range()
+{
+  // Positions are signed 32-bit steps at the motor shaft.
+  auto const steps_per_output_turn = steps_per_revolution * m_drc->gear_ratio();
+  constexpr auto lowest =
+    static_cast<float>(std::numeric_limits<hal::i32>::min());
+  constexpr auto highest =
+    static_cast<float>(std::numeric_limits<hal::i32>::max());
+  return {
+    .min = (lowest / steps_per_output_turn) * mp_units::angular::revolution,
+    .max = (highest / steps_per_output_turn) * mp_units::angular::revolution,
+  };
+}
+
+hal::revolutions rmd_drc::velocity_servo::driver_position()
+{
+  m_drc->request(read::multi_turn_angle);
+  auto const steps = static_cast<float>(m_drc->feedback().multi_turn_angle);
+  return (steps / (steps_per_revolution * m_drc->gear_ratio())) *
+         mp_units::angular::revolution;
+}
+
+bool rmd_drc::velocity_servo::driver_is_moving()
+{
+  m_drc->request(read::status_2);
+  return m_drc->feedback().speed != 0;
+}
+
+void rmd_drc::velocity_servo::driver_configure(
+  hal::velocity_servo::settings const& p_settings)
+{
+  auto const speed =
+    std::abs(p_settings.velocity.numerical_value_in(revolutions_per_minute));
+  auto const max =
+    driver_velocity_range().max.numerical_value_in(revolutions_per_minute);
+  // Also rejects NaN, which compares false to everything.
+  if (not(speed <= max)) {
+    throw hal::operation_not_supported(this);
+  }
+  m_velocity = p_settings.velocity;
+}
+
+hal::velocity_servo::status_t rmd_drc::velocity_servo::driver_status()
+{
+  m_drc->request(read::status_2);
+  auto const degrees_per_second = static_cast<float>(m_drc->feedback().speed);
+  return { .velocity = (degrees_per_second /
+                        (degrees_per_second_per_rpm * m_drc->gear_ratio())) *
+                       revolutions_per_minute };
+}
+
+hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
+{
+  // The speed limit of a position move is an unsigned 16-bit dps value at
+  // the motor shaft.
+  constexpr auto highest =
+    static_cast<float>(std::numeric_limits<hal::u16>::max());
+  return { .max =
+             (highest / (degrees_per_second_per_rpm * m_drc->gear_ratio())) *
+             revolutions_per_minute };
 }
 
 void rmd_drc::callback(hal::can_message const& p_message) noexcept

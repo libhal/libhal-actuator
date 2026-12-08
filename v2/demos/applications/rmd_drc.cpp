@@ -65,6 +65,8 @@ void application()
                              single_context,
                              { .id = 1, .gear_ratio = 6.0f });
   hal::write(*console, "[rmd_drc] motor 1 is running\n");
+  hal::actuator::rmd_drc::velocity_servo servo(
+    drc, { .velocity = 10.0f * rev / min });
 
   while (true) {
     hal::write(*console, "[rmd_drc] spin at 5 rpm\n");
@@ -81,6 +83,20 @@ void application()
       drc.position(turns * rev, 10.0f * rev / min);
       hal::sleep_for(2s);
       print_feedback(*console, drc);
+    }
+
+    for (auto const turns : { 0.5f, -0.5f, 0.0f }) {
+      hal::print<64>(*console,
+                     "[rmd_drc] servo to %d/100 turn\n",
+                     static_cast<int>(turns * 100.0f));
+      servo.position(turns * rev);
+      while (servo.is_moving()) {
+        hal::sleep_for(100ms);
+      }
+      hal::print<64>(
+        *console,
+        "[rmd_drc] servo at %d/100 turn\n",
+        static_cast<int>(servo.position().numerical_value_in(rev) * 100.0f));
     }
 
     hal::write(*console, "[rmd_drc] stop\n");
