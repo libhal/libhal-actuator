@@ -68,6 +68,8 @@ void application()
   hal::actuator::rmd_drc::velocity_servo servo(
     drc, { .velocity = 10.0f * rev / min });
   hal::actuator::rmd_drc::motor motor(drc, 10.0f * rev / min);
+  hal::actuator::rmd_drc::rotation_sensor rotation(drc);
+  auto const scale = rotation.scale();
 
   while (true) {
     hal::write(*console, "[rmd_drc] spin at 5 rpm\n");
@@ -108,6 +110,14 @@ void application()
       hal::sleep_for(2s);
       print_feedback(*console, drc);
     }
+
+    auto const count = rotation.read();
+    hal::print<96>(
+      *console,
+      "[rmd_drc] rotation %lld counts = %d/100 turn\n",
+      static_cast<long long>(count),
+      static_cast<int>(
+        hal::to_revolutions(count, scale).numerical_value_in(rev) * 100.0f));
 
     hal::write(*console, "[rmd_drc] stop\n");
     drc.velocity(0.0f * rev / min);

@@ -743,10 +743,72 @@ void motor_test()
   };
 }
 
+void rotation_sensor_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  "rotation_sensor reads the multi-turn angle"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(
+      b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+    rmd_drc::rotation_sensor sensor(drc);
+    // -324,000 steps = -9 turns of the motor = -1.5 turns of the output
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x92, 0x60, 0x0E, 0xFB, 0xFF, 0xFF, 0xFF, 0xFF };
+    };
+
+    // Exercise
+    auto const count = sensor.read();
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 0x92 == b.transceiver.sent.back().payload[0]);
+    expect(that % -324'000 == count);
+    expect(that % 216'000U == scale.counts);
+    expect(that % 1U == scale.revolutions);
+    expect(that % -1.5f ==
+           hal::to_revolutions(count, scale).numerical_value_in(rev));
+  };
+
+  "rotation_sensor rounds a fractional gear ratio's scale"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(
+      b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 13.5f });
+    rmd_drc::rotation_sensor sensor(drc);
+
+    // Exercise
+    auto const scale = sensor.scale();
+
+    // Verify
+    // 36,000 * 13.5 = 486,000
+    expect(that % 486'000U == scale.counts);
+    expect(that % 1U == scale.revolutions);
+  };
+
+  "rotation_sensor scale doesn't talk to the motor"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc::rotation_sensor sensor(drc);
+    auto const sent = b.transceiver.sent.size();
+
+    // Exercise
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 36'000U == scale.counts);
+    expect(that % sent == b.transceiver.sent.size());
+  };
+}
+
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
   rmd_drc_test();
   velocity_servo_test();
   motor_test();
+  rotation_sensor_test();
 }

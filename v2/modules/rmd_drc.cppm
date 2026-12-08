@@ -322,6 +322,37 @@ public:
     hal::rpm m_max_speed;
   };
 
+  /**
+   * @brief An RMD DRC motor's multi-turn angle as a `hal::rotation_sensor`
+   *
+   * An infinite, absolute sensor. `read()` returns the motor shaft's angle
+   * since the motor's zero position, in its 0.01 degree steps. `scale()`
+   * accounts for the gear ratio, so the angle it converts to is the output
+   * shaft's: 36,000 times the gear ratio, rounded, counts make one turn.
+   *
+   * `read()` requests the angle from the motor and waits for the reply.
+   */
+  class rotation_sensor final : public hal::rotation_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's angle
+     *
+     * @param p_drc - the motor. It must outlive this object.
+     */
+    explicit rotation_sensor(hal::ref<rmd_drc> p_drc [[clang::lifetimebound]]);
+    rotation_sensor(rotation_sensor const&) = delete;
+    rotation_sensor& operator=(rotation_sensor const&) = delete;
+    rotation_sensor(rotation_sensor&&) = delete;
+    rotation_sensor& operator=(rotation_sensor&&) = delete;
+
+  private:
+    hal::i64 driver_read() override;
+    hal::rotation_scale driver_scale() override;
+
+    hal::ref<rmd_drc> m_drc;
+  };
+
 private:
   /// Decode a reply from the motor. Runs in interrupt context.
   void callback(hal::can_message const& p_message) noexcept override;

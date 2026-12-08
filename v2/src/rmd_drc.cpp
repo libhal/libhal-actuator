@@ -345,6 +345,25 @@ void rmd_drc::motor::driver_power(hal::spercent16 p_power)
   m_drc->velocity(fraction * m_max_speed);
 }
 
+rmd_drc::rotation_sensor::rotation_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::i64 rmd_drc::rotation_sensor::driver_read()
+{
+  m_drc->request(read::multi_turn_angle);
+  return m_drc->feedback().multi_turn_angle;
+}
+
+hal::rotation_scale rmd_drc::rotation_sensor::driver_scale()
+{
+  // At least one count, so a tiny gear ratio can't make a zero divisor.
+  auto const counts = std::max(
+    saturate<hal::u32>(steps_per_revolution * m_drc->gear_ratio()), 1U);
+  return { .counts = counts, .revolutions = 1 };
+}
+
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or
