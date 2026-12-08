@@ -353,6 +353,119 @@ public:
     hal::ref<rmd_drc> m_drc;
   };
 
+  /**
+   * @brief An RMD DRC motor's temperature as a `hal::temperature_sensor`
+   *
+   * The motor reports whole degrees Celsius.
+   *
+   * `read()` requests status 1 from the motor and waits for the reply.
+   */
+  class temperature_sensor final : public hal::temperature_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_drc - the motor. It must outlive this object.
+     */
+    explicit temperature_sensor(hal::ref<rmd_drc> p_drc
+                                [[clang::lifetimebound]]);
+    temperature_sensor(temperature_sensor const&) = delete;
+    temperature_sensor& operator=(temperature_sensor const&) = delete;
+    temperature_sensor(temperature_sensor&&) = delete;
+    temperature_sensor& operator=(temperature_sensor&&) = delete;
+
+  private:
+    hal::kelvin driver_read() override;
+
+    hal::ref<rmd_drc> m_drc;
+  };
+
+  /**
+   * @brief An RMD DRC motor's speed as a `hal::angular_velocity_sensor`
+   *
+   * The speed is the output shaft's: the motor shaft's speed, which the motor
+   * reports in whole degrees per second, divided by the gear ratio. Positive
+   * is clockwise.
+   *
+   * `read()` requests status 2 from the motor and waits for the reply.
+   */
+  class angular_velocity_sensor final : public hal::angular_velocity_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_drc - the motor. It must outlive this object.
+     */
+    explicit angular_velocity_sensor(hal::ref<rmd_drc> p_drc
+                                     [[clang::lifetimebound]]);
+    angular_velocity_sensor(angular_velocity_sensor const&) = delete;
+    angular_velocity_sensor& operator=(angular_velocity_sensor const&) = delete;
+    angular_velocity_sensor(angular_velocity_sensor&&) = delete;
+    angular_velocity_sensor& operator=(angular_velocity_sensor&&) = delete;
+
+  private:
+    hal::angular_velocity driver_read() override;
+
+    hal::ref<rmd_drc> m_drc;
+  };
+
+  /**
+   * @brief An RMD DRC motor's torque current as a `hal::current_sensor`
+   *
+   * The motor reports -2,048 to 2,048 for -33 A to 33 A. The sign follows the
+   * direction of the torque.
+   *
+   * `read()` requests status 2 from the motor and waits for the reply.
+   */
+  class current_sensor final : public hal::current_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_drc - the motor. It must outlive this object.
+     */
+    explicit current_sensor(hal::ref<rmd_drc> p_drc [[clang::lifetimebound]]);
+    current_sensor(current_sensor const&) = delete;
+    current_sensor& operator=(current_sensor const&) = delete;
+    current_sensor(current_sensor&&) = delete;
+    current_sensor& operator=(current_sensor&&) = delete;
+
+  private:
+    hal::amperes driver_read() override;
+
+    hal::ref<rmd_drc> m_drc;
+  };
+
+  /**
+   * @brief An RMD DRC motor's supply voltage as a `hal::volt_sensor`
+   *
+   * The motor reports it in 0.1 V steps.
+   *
+   * `read()` requests status 1 from the motor and waits for the reply.
+   */
+  class volt_sensor final : public hal::volt_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_drc - the motor. It must outlive this object.
+     */
+    explicit volt_sensor(hal::ref<rmd_drc> p_drc [[clang::lifetimebound]]);
+    volt_sensor(volt_sensor const&) = delete;
+    volt_sensor& operator=(volt_sensor const&) = delete;
+    volt_sensor(volt_sensor&&) = delete;
+    volt_sensor& operator=(volt_sensor&&) = delete;
+
+  private:
+    hal::volts driver_read() override;
+
+    hal::ref<rmd_drc> m_drc;
+  };
+
 private:
   /// Decode a reply from the motor. Runs in interrupt context.
   void callback(hal::can_message const& p_message) noexcept override;

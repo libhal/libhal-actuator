@@ -364,6 +364,64 @@ hal::rotation_scale rmd_drc::rotation_sensor::driver_scale()
   return { .counts = counts, .revolutions = 1 };
 }
 
+rmd_drc::temperature_sensor::temperature_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::kelvin rmd_drc::temperature_sensor::driver_read()
+{
+  m_drc->request(read::status_1);
+  constexpr float kelvin_at_zero_celsius = 273.15f;
+  auto const celsius = static_cast<float>(m_drc->feedback().temperature);
+  return mp_units::delta<mp_units::si::kelvin>(celsius +
+                                               kelvin_at_zero_celsius);
+}
+
+rmd_drc::angular_velocity_sensor::angular_velocity_sensor(
+  hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::angular_velocity rmd_drc::angular_velocity_sensor::driver_read()
+{
+  m_drc->request(read::status_2);
+  constexpr float degrees_per_revolution = 360.0f;
+  constexpr auto revolutions_per_second =
+    mp_units::angular::revolution / mp_units::si::second;
+  auto const degrees_per_second = static_cast<float>(m_drc->feedback().speed);
+  return (degrees_per_second / (degrees_per_revolution * m_drc->gear_ratio())) *
+         revolutions_per_second;
+}
+
+rmd_drc::current_sensor::current_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::amperes rmd_drc::current_sensor::driver_read()
+{
+  m_drc->request(read::status_2);
+  // -2,048 to 2,048 is -33 A to 33 A
+  constexpr float amperes_per_step = 33.0f / 2048.0f;
+  auto const steps = static_cast<float>(m_drc->feedback().torque_current);
+  return (steps * amperes_per_step) * mp_units::si::ampere;
+}
+
+rmd_drc::volt_sensor::volt_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::volts rmd_drc::volt_sensor::driver_read()
+{
+  m_drc->request(read::status_1);
+  constexpr float volts_per_step = 0.1f;
+  auto const steps = static_cast<float>(m_drc->feedback().volts);
+  return (steps * volts_per_step) * mp_units::si::volt;
+}
+
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or

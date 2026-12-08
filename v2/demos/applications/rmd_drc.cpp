@@ -70,6 +70,10 @@ void application()
   hal::actuator::rmd_drc::motor motor(drc, 10.0f * rev / min);
   hal::actuator::rmd_drc::rotation_sensor rotation(drc);
   auto const scale = rotation.scale();
+  hal::actuator::rmd_drc::temperature_sensor temperature(drc);
+  hal::actuator::rmd_drc::angular_velocity_sensor speed(drc);
+  hal::actuator::rmd_drc::current_sensor current(drc);
+  hal::actuator::rmd_drc::volt_sensor voltage(drc);
 
   while (true) {
     hal::write(*console, "[rmd_drc] spin at 5 rpm\n");
@@ -118,6 +122,18 @@ void application()
       static_cast<long long>(count),
       static_cast<int>(
         hal::to_revolutions(count, scale).numerical_value_in(rev) * 100.0f));
+
+    using mp_units::si::unit_symbols::A;
+    using mp_units::si::unit_symbols::K;
+    using mp_units::si::unit_symbols::s;
+    using mp_units::si::unit_symbols::V;
+    hal::print<128>(
+      *console,
+      "[rmd_drc] sensors: %d K, %d/100 rev/s, %d mA, %d mV\n",
+      static_cast<int>(temperature.read().numerical_value_in(K)),
+      static_cast<int>(speed.read().numerical_value_in(rev / s) * 100.0f),
+      static_cast<int>(current.read().numerical_value_in(A) * 1000.0f),
+      static_cast<int>(voltage.read().numerical_value_in(V) * 1000.0f));
 
     hal::write(*console, "[rmd_drc] stop\n");
     drc.velocity(0.0f * rev / min);

@@ -804,6 +804,87 @@ void rotation_sensor_test()
   };
 }
 
+void sensors_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+  using namespace mp_units::si::unit_symbols;
+
+  // Status 1: 40 C, 24.3 V (243 = 0xF3), no errors
+  constexpr bytes status_1{ 0x9A, 40, 0, 0xF3, 0x00, 0, 0, 0 };
+  // Status 2: -5 C, -1,024 current (0xFC00), -720 dps (0xFD30), encoder 0
+  constexpr bytes status_2{ 0x9C, 0xFB, 0x00, 0xFC, 0x30, 0xFD, 0, 0 };
+
+  "temperature_sensor reads status 1 in kelvin"_test = [&status_1]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc::temperature_sensor sensor(drc);
+    b.transceiver.respond = [&status_1](bytes& p_reply) { p_reply = status_1; };
+
+    // Exercise
+    auto const temperature = sensor.read();
+
+    // Verify
+    expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
+    expect(that % std::abs(temperature.numerical_value_in(K) - 313.15f) <
+           0.001f);
+  };
+
+  "volt_sensor reads status 1 in volts"_test = [&status_1]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc::volt_sensor sensor(drc);
+    b.transceiver.respond = [&status_1](bytes& p_reply) { p_reply = status_1; };
+
+    // Exercise
+    auto const voltage = sensor.read();
+
+    // Verify
+    expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
+    expect(that % std::abs(voltage.numerical_value_in(V) - 24.3f) < 0.001f);
+  };
+
+  "current_sensor reads status 2 in amperes"_test = [&status_2]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc::current_sensor sensor(drc);
+    b.transceiver.respond = [&status_2](bytes& p_reply) { p_reply = status_2; };
+
+    // Exercise
+    auto const current = sensor.read();
+
+    // Verify
+    // -1,024 of 2,048 is half of -33 A
+    expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+    expect(that % -16.5f == current.numerical_value_in(A));
+  };
+
+  "angular_velocity_sensor reads the output shaft's speed"_test =
+    [&status_2]() {
+      // Setup
+      bench b;
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+      rmd_drc::angular_velocity_sensor sensor(drc);
+      b.transceiver.respond = [&status_2](bytes& p_reply) {
+        p_reply = status_2;
+      };
+
+      // Exercise
+      auto const speed = sensor.read();
+
+      // Verify
+      // -720 dps is -2 turns per second of the motor, -1/3 of the output
+      expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+      expect(that %
+               std::abs(speed.numerical_value_in(rev / s) + (1.0f / 3.0f)) <
+             0.0001f);
+    };
+}
+
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
@@ -811,4 +892,5 @@ int main()
   velocity_servo_test();
   motor_test();
   rotation_sensor_test();
+  sensors_test();
 }
