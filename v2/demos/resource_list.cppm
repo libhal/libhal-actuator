@@ -26,6 +26,9 @@ hal::static_ref<hal::serial> console();
 hal::static_ref<hal::pwm16> pwm();
 /// The output an RC servo's signal wire is on, from `pwm()`
 hal::pwm16_channel servo_pwm();
+hal::static_ref<hal::can_transceiver> can_transceiver();
+hal::static_ref<hal::can_interrupt> can_interrupt();
+hal::static_ref<hal::can_mask_filter> can_mask_filter();
 }  // namespace resources
 
 // The platform file implements initialize_platform(), and each application

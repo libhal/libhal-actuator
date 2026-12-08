@@ -60,6 +60,39 @@ hal::pwm16_channel servo_pwm()
 {
   return timer3()->channel<hal::stm32f1::timer3::pb1>();
 }
+
+namespace {
+hal::static_ref<hal::stm32f1::can> can_device()
+{
+  static hal::no_op_lock single_context;
+  static std::array<hal::can_message, 16> receive_buffer{};
+  // PB8/PB9: the CAN pins on the MicroMod connector. 1 Mbit/s is the RMD
+  // motors' default.
+  static hal::stm32f1::can can1(
+    single_context,
+    receive_buffer,
+    { .pins = hal::stm32f1::can_pins::pb9_pb8,
+      .baud_rate = 1'000'000 * mp_units::si::hertz });
+  return can1;
+}
+}  // namespace
+
+hal::static_ref<hal::can_transceiver> can_transceiver()
+{
+  return can_device();
+}
+
+hal::static_ref<hal::can_interrupt> can_interrupt()
+{
+  static hal::stm32f1::can::interrupt interrupt(can_device());
+  return interrupt;
+}
+
+hal::static_ref<hal::can_mask_filter> can_mask_filter()
+{
+  static hal::stm32f1::can::mask_filters filters(can_device());
+  return filters[0];
+}
 }  // namespace resources
 
 void initialize_platform()
