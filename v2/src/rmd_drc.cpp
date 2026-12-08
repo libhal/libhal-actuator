@@ -324,6 +324,27 @@ hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
              revolutions_per_minute };
 }
 
+rmd_drc::motor::motor(hal::ref<rmd_drc> p_drc, hal::rpm p_max_speed)
+  : m_drc(p_drc)
+  , m_max_speed(p_max_speed)
+{
+  if (std::isnan(p_max_speed.numerical_value_in(p_max_speed.unit))) {
+    throw hal::argument_out_of_domain(this);
+  }
+  if (p_max_speed.numerical_value_in(p_max_speed.unit) < 0.0f) {
+    m_max_speed = -p_max_speed;
+  }
+}
+
+void rmd_drc::motor::driver_power(hal::spercent16 p_power)
+{
+  // The most negative value is past -100%, and counts as -100%.
+  constexpr auto full = hal::spercent16::full;
+  auto const value = std::max(p_power.value(), static_cast<hal::i16>(-full));
+  auto const fraction = static_cast<float>(value) / static_cast<float>(full);
+  m_drc->velocity(fraction * m_max_speed);
+}
+
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or

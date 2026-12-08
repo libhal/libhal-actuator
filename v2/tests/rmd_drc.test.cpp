@@ -674,9 +674,79 @@ void velocity_servo_test()
 }
 }  // namespace
 
+void motor_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  // The speed command's 0.01 dps value, from bytes 4 to 7
+  auto const speed_of = [](hal::can_message const& p_message) {
+    auto const& data = p_message.payload;
+    return static_cast<hal::i32>(
+      hal::u32{ data[4] } | (hal::u32{ data[5] } << 8U) |
+      (hal::u32{ data[6] } << 16U) | (hal::u32{ data[7] } << 24U));
+  };
+
+  "motor power is a speed command scaled by the max speed"_test =
+    [&speed_of]() {
+      // Setup
+      bench b;
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+      rmd_drc::motor motor(drc, 10.0f * rev / min);
+
+      // Exercise
+      motor.power(1.0f);
+      motor.power(-0.5f);
+      motor.power(0.0f);
+
+      // Verify
+      // 10 rpm * 6 * 600 steps per rpm = 36,000 = 0x8CA0
+      expect(that % 5 == b.transceiver.sent.size());
+      expect(bytes{ 0xA2, 0, 0, 0, 0xA0, 0x8C, 0x00, 0x00 } ==
+             bytes_of(b.transceiver.sent[2]));
+      // -0.5 is -16,384 / 32,767, a hair past half
+      expect(that % std::abs(speed_of(b.transceiver.sent[3]) + 18'000) <= 1);
+      expect(that % 0 == speed_of(b.transceiver.sent[4]));
+    };
+
+  "motor treats the most negative power as -100%"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_drc drc(
+      b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+    rmd_drc::motor motor(drc, 10.0f * rev / min);
+
+    // Exercise
+    motor.power(hal::spercent16(std::numeric_limits<hal::i16>::min()));
+
+    // Verify
+    expect(that % -36'000 == speed_of(b.transceiver.sent.back()));
+  };
+
+  "motor ignores the max speed's sign and rejects NaN"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_drc drc(
+      b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+    rmd_drc::motor motor(drc, -10.0f * rev / min);
+
+    // Exercise
+    motor.power(1.0f);
+
+    // Verify
+    expect(that % 36'000 == speed_of(b.transceiver.sent.back()));
+    expect(throws<hal::argument_out_of_domain>([&drc]() {
+      rmd_drc::motor other(drc,
+                           std::numeric_limits<float>::quiet_NaN() * rev / min);
+    }));
+  };
+}
+
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
   rmd_drc_test();
   velocity_servo_test();
+  motor_test();
 }
