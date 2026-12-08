@@ -88,7 +88,6 @@ void rc_servo16::setup(hal::pwm16_channel& p_pwm, settings const& p_settings)
   auto frequency = static_cast<float>(p_pwm.frequency());
   // Calculate the wavelength in microseconds.
   auto wavelength = (1.0f / frequency) * std::micro::den;
-  // TODO(kammce): check if this works
   // min_percent represents the minimum float to be used with the pwm
   // signal. The float is calculated by using the minimum width of the
   // signal in microseconds divided by the wavelength to get the decimal
