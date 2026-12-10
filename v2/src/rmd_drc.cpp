@@ -42,25 +42,25 @@ enum class command : hal::byte
   position_2 = 0xA4,
 };
 
-/// Convert to the integer type, rounding to the nearest whole number, and
-/// saturating at the type's limits. NaN becomes zero.
-template<std::integral T>
-T saturate(float p_value)
+/**
+ * @brief A value at the output shaft in the protocol's steps at the motor
+ * shaft: `p_value * p_gear_ratio / Divisor`, rounded to the nearest step and
+ * clamped to `T`
+ *
+ * @tparam T - the protocol field's type
+ * @tparam Divisor - micro units per protocol step
+ */
+template<std::integral T, hal::i64 Divisor>
+T to_motor_steps(hal::i64 p_value, hal::u16 p_gear_ratio)
 {
-  constexpr auto lowest = static_cast<float>(std::numeric_limits<T>::min());
-  // For 32-bit types this rounds up to 2^31 or 2^32, one past the largest
-  // value, so the comparison below uses >=.
-  constexpr auto highest = static_cast<float>(std::numeric_limits<T>::max());
-  if (std::isnan(p_value)) {
-    return 0;
-  }
-  if (p_value <= lowest) {
-    return std::numeric_limits<T>::min();
-  }
-  if (p_value >= highest) {
-    return std::numeric_limits<T>::max();
-  }
-  return static_cast<T>(std::round(p_value));
+  // Clamping to 2^47 first keeps the product in 64 bits, since the gear ratio
+  // is under 2^16. Every field saturates well before 2^47 micro units.
+  constexpr hal::i64 limit = 140'737'488'355'328;
+  auto const product = std::clamp(p_value, -limit, limit) * p_gear_ratio;
+  auto const steps = hal::divide<hal::rounding::round, hal::i64>(
+    { .num = product, .den = Divisor });
+  return static_cast<T>(std::clamp<hal::i64>(
+    steps, std::numeric_limits<T>::min(), std::numeric_limits<T>::max()));
 }
 
 /// Little-endian 16-bit field starting at a payload index
@@ -84,6 +84,7 @@ constexpr hal::byte reply_to(hal::byte p_command)
 
 rmd_drc::rmd_drc(hal::ref<hal::can_transceiver> p_transceiver,
                  hal::ref<hal::can_interrupt> p_interrupt,
+                 hal::can_mask_filter& p_filter,
                  hal::ref<hal::steady_clock> p_clock,
                  hal::ref<hal::basic_lock> p_lock,
                  settings const& p_settings)
@@ -91,8 +92,8 @@ rmd_drc::rmd_drc(hal::ref<hal::can_transceiver> p_transceiver,
   , m_clock(p_clock)
   , m_lock(p_lock)
   , m_reply_timeout(p_settings.reply_timeout)
-  , m_gear_ratio(p_settings.gear_ratio)
   , m_id(base_id + p_settings.id)
+  , m_gear_ratio(p_settings.gear_ratio)
   , m_subscription(p_interrupt->on_receive(
       *this,
       hal::can_receive_filter{ .id = m_id, .mask = 0x1FFF'FFFF }))
@@ -100,22 +101,24 @@ rmd_drc::rmd_drc(hal::ref<hal::can_transceiver> p_transceiver,
   if ((p_settings.id == 0) or (p_settings.id > highest_motor_id)) {
     throw hal::argument_out_of_domain(this);
   }
-  // Also rejects NaN, which compares false to everything.
-  if (not(p_settings.gear_ratio > 0.0f) or std::isinf(p_settings.gear_ratio)) {
+  if (p_settings.gear_ratio == 0) {
     throw hal::argument_out_of_domain(this);
   }
+  // Motor IDs fit in 11 bits, so all 11 bits of the mask compare.
+  constexpr hal::u16 every_bit = 0x7FF;
+  p_filter.allow(
+    hal::can_mask{ .id = static_cast<hal::u16>(m_id), .mask = every_bit });
 
   system_control(system::off);
   system_control(system::running);
 }
 
-void rmd_drc::velocity(hal::rpm p_speed)
+void rmd_drc::velocity(hal::microdegrees_per_second p_speed)
 {
-  // The protocol counts 0.01 degrees per second at the motor shaft: one rpm
-  // is 360 / 60 = 6 degrees per second, which is 600 steps.
-  constexpr float steps_per_rpm = 600.0f;
-  auto const speed = saturate<hal::i32>(
-    p_speed.numerical_value_in(p_speed.unit) * m_gear_ratio * steps_per_rpm);
+  // The protocol counts 0.01 degrees per second at the motor shaft.
+  constexpr hal::i64 microdegrees_per_step = 10'000;
+  auto const speed = to_motor_steps<hal::i32, microdegrees_per_step>(
+    p_speed.numerical_value_in(p_speed.unit), m_gear_ratio);
   auto const bits = static_cast<hal::u32>(speed);
 
   std::lock_guard const hold(*m_lock);
@@ -131,26 +134,30 @@ void rmd_drc::velocity(hal::rpm p_speed)
   });
 }
 
-void rmd_drc::position(hal::revolutions p_position, hal::rpm p_max_speed)
+void rmd_drc::position(hal::microdegrees p_position,
+                       hal::microdegrees_per_second p_max_speed)
 {
-  // Positions count 0.01 degrees: 36,000 steps per turn of the motor shaft.
-  constexpr float steps_per_revolution = 36'000.0f;
-  // The speed limit counts whole degrees per second: 6 per rpm.
-  constexpr float degrees_per_second_per_rpm = 6.0f;
-  auto const position =
-    saturate<hal::i32>(p_position.numerical_value_in(p_position.unit) *
-                       m_gear_ratio * steps_per_revolution);
-  auto const max_speed = saturate<hal::u16>(
-    std::abs(p_max_speed.numerical_value_in(p_max_speed.unit)) * m_gear_ratio *
-    degrees_per_second_per_rpm);
+  // Positions count 0.01 degrees at the motor shaft.
+  constexpr hal::i64 microdegrees_per_step = 10'000;
+  // The speed limit counts whole degrees per second.
+  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
+  auto const position = to_motor_steps<hal::i32, microdegrees_per_step>(
+    p_position.numerical_value_in(p_position.unit), m_gear_ratio);
+  // In 64 bits the input clamp keeps this far from the limits, so the
+  // absolute value can't overflow.
+  auto const max_speed =
+    to_motor_steps<hal::i64, microdegrees_per_second_per_step>(
+      p_max_speed.numerical_value_in(p_max_speed.unit), m_gear_ratio);
+  auto const max_speed_bits = static_cast<hal::u16>(std::min<hal::i64>(
+    std::abs(max_speed), std::numeric_limits<hal::u16>::max()));
   auto const position_bits = static_cast<hal::u32>(position);
 
   std::lock_guard const hold(*m_lock);
   send({
     hal::value(command::position_2),
     0x00,
-    static_cast<hal::byte>(max_speed >> 0U),
-    static_cast<hal::byte>(max_speed >> 8U),
+    static_cast<hal::byte>(max_speed_bits >> 0U),
+    static_cast<hal::byte>(max_speed_bits >> 8U),
     static_cast<hal::byte>(position_bits >> 0U),
     static_cast<hal::byte>(position_bits >> 8U),
     static_cast<hal::byte>(position_bits >> 16U),

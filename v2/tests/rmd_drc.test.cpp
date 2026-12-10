@@ -22,9 +22,11 @@ import hal.actuator;
 namespace {
 using namespace std::chrono_literals;
 using hal::actuator::rmd_drc;
+using mp_units::angular::unit_symbols::deg;
 using mp_units::angular::unit_symbols::rev;
 using mp_units::si::unit_symbols::Hz;
 using mp_units::si::unit_symbols::min;
+using mp_units::si::unit_symbols::s;
 
 constexpr hal::u32 motor_1 = 0x141;
 
@@ -176,12 +178,28 @@ std::array<hal::byte, 8> bytes_of(hal::can_message const& p_message)
   return p_message.payload;
 }
 
+/// Records the last setting of a mask filter
+class fake_mask_filter final : public hal::can_mask_filter
+{
+public:
+  std::optional<hal::can_mask> allowed;
+  int calls = 0;
+
+private:
+  void driver_allow(std::optional<hal::can_mask> p_allowed) override
+  {
+    allowed = p_allowed;
+    calls++;
+  }
+};
+
 /// A bus with one motor and everything the driver needs
 struct bench
 {
   fake_clock clock;
   fake_interrupt interrupt;
   fake_transceiver transceiver{ interrupt };
+  fake_mask_filter filter;
   hal::no_op_lock lock;
 
   bench()
@@ -203,7 +221,8 @@ void rmd_drc_test()
       bench b;
 
       // Exercise
-      rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, { .id = 1 });
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.filter, b.clock, b.lock, { .id = 1 });
 
       // Verify
       expect(that % 2 == b.transceiver.sent.size());
@@ -216,35 +235,70 @@ void rmd_drc_test()
       expect(that % 2 == drc.feedback().replies);
     };
 
+  "rmd_drc() sets the filter to the motor's ID once"_test = []() {
+    // Setup
+    bench b;
+
+    // Exercise
+    rmd_drc drc(
+      b.transceiver, b.interrupt, b.filter, b.clock, b.lock, { .id = 5 });
+    drc.velocity(0 * deg / s);
+
+    // Verify
+    expect(that % 1 == b.filter.calls);
+    expect(b.filter.allowed == hal::can_mask{ .id = 0x145, .mask = 0x7FF });
+  };
+
+  "commands round to the nearest step"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    using hal::microdegrees;
+    using hal::microdegrees_per_second;
+
+    // Exercise
+    // 0.014 dps rounds down to 1 step, 0.016 dps up to 2 steps.
+    drc.velocity({ 14'000, microdegrees_per_second::unit });
+    drc.velocity({ 16'000, microdegrees_per_second::unit });
+    // -0.016 degrees is -2 steps; 1.6 dps rounds to 2 dps.
+    drc.position({ -16'000, microdegrees::unit },
+                 { 1'600'000, microdegrees_per_second::unit });
+
+    // Verify
+    expect(bytes{ 0xA2, 0, 0, 0, 0x01, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[2]));
+    expect(bytes{ 0xA2, 0, 0, 0, 0x02, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[3]));
+    expect(bytes{ 0xA4, 0, 0x02, 0x00, 0xFE, 0xFF, 0xFF, 0xFF } ==
+           bytes_of(b.transceiver.sent[4]));
+  };
+
   "rmd_drc() rejects IDs outside 1 to 32 and bad gear ratios"_test = []() {
     // Setup
     bench b;
 
     // Exercise + Verify
     expect(throws<hal::argument_out_of_domain>([&b]() {
-      rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, { .id = 0 });
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.filter, b.clock, b.lock, { .id = 0 });
     }));
     expect(throws<hal::argument_out_of_domain>([&b]() {
-      rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, { .id = 33 });
-    }));
-    expect(throws<hal::argument_out_of_domain>([&b]() {
-      rmd_drc drc(b.transceiver,
-                  b.interrupt,
-                  b.clock,
-                  b.lock,
-                  { .id = 1, .gear_ratio = 0.0f });
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.filter, b.clock, b.lock, { .id = 33 });
     }));
     expect(throws<hal::argument_out_of_domain>([&b]() {
       rmd_drc drc(b.transceiver,
                   b.interrupt,
+                  b.filter,
                   b.clock,
                   b.lock,
-                  { .id = 1, .gear_ratio = std::nanf("") });
+                  { .id = 1, .gear_ratio = 0 });
     }));
     expect(that % 0 == b.transceiver.sent.size());
     // Each failed constructor gave the interrupt back.
     expect(nothrow([&b]() {
-      rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, { .id = 32 });
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.filter, b.clock, b.lock, { .id = 32 });
     }));
   };
 
@@ -255,7 +309,8 @@ void rmd_drc_test()
 
     // Exercise + Verify
     expect(throws<hal::timed_out>([&b]() {
-      rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, { .id = 1 });
+      rmd_drc drc(
+        b.transceiver, b.interrupt, b.filter, b.clock, b.lock, { .id = 1 });
     }));
     expect(that % 1 == b.transceiver.sent.size());
     // 10 ms passed, and not much more.
@@ -266,12 +321,16 @@ void rmd_drc_test()
   "velocity() sends the motor shaft's speed in 0.01 dps steps"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(
-      b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
 
     // Exercise
-    drc.velocity(10.0f * rev / min);
-    drc.velocity(-10.0f * rev / min);
+    drc.velocity(10 * rev / min);
+    drc.velocity(-10 * rev / min);
 
     // Verify
     // 10 rpm * 6 * 600 = 36,000 = 0x8CA0
@@ -284,11 +343,13 @@ void rmd_drc_test()
   "velocity() saturates at the protocol's limits"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
 
     // Exercise
-    drc.velocity(1e9f * rev / min);
-    drc.velocity(-1e9f * rev / min);
+    drc.velocity({ std::numeric_limits<hal::i64>::max(),
+                   hal::microdegrees_per_second::unit });
+    drc.velocity({ std::numeric_limits<hal::i64>::min(),
+                   hal::microdegrees_per_second::unit });
 
     // Verify
     expect(bytes{ 0xA2, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0x7F } ==
@@ -300,16 +361,22 @@ void rmd_drc_test()
   "position() sends 0.01 degree steps and a whole-dps speed limit"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(
-      b.transceiver, b.interrupt, b.clock, b.lock, { .gear_ratio = 6.0f });
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
 
     // Exercise
-    drc.position(0.5f * rev, 10.0f * rev / min);
-    drc.position(-0.5f * rev, -10.0f * rev / min);
-    drc.position(0.0f * rev, 1e9f * rev / min);
+    drc.position(180 * deg, 10 * rev / min);
+    drc.position(-180 * deg, -10 * rev / min);
+    drc.position(0 * deg,
+                 { std::numeric_limits<hal::i64>::min(),
+                   hal::microdegrees_per_second::unit });
 
     // Verify
-    // 0.5 rev * 6 * 36,000 = 108,000 = 0x1A5E0; 10 rpm * 6 * 6 = 360 = 0x168
+    // 180 degrees * 6 * 100 = 108,000 = 0x1A5E0; 10 rpm * 6 * 6 = 360 = 0x168
     expect(bytes{ 0xA4, 0, 0x68, 0x01, 0xE0, 0xA5, 0x01, 0x00 } ==
            bytes_of(b.transceiver.sent[2]));
     expect(bytes{ 0xA4, 0, 0x68, 0x01, 0x20, 0x5A, 0xFE, 0xFF } ==
@@ -321,11 +388,11 @@ void rmd_drc_test()
   "velocity() returns without waiting for its own reply"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
 
     // Exercise
-    drc.velocity(1.0f * rev / min);
+    drc.velocity(1 * rev / min);
 
     // Verify
     expect(that % 3 == b.transceiver.sent.size());
@@ -336,9 +403,9 @@ void rmd_drc_test()
   "the next command waits for the last reply"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
-    drc.velocity(1.0f * rev / min);
+    drc.velocity(1 * rev / min);
     // The reply arrives while the next command waits.
     waiter.on_block = [&b]() {
       b.clock.ticks += 400;
@@ -346,7 +413,7 @@ void rmd_drc_test()
     };
 
     // Exercise
-    drc.velocity(2.0f * rev / min);
+    drc.velocity(2 * rev / min);
 
     // Verify
     expect(that % 1 == waiter.blocks);
@@ -357,28 +424,28 @@ void rmd_drc_test()
   "a missing reply makes the next command throw, then frees it"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
-    drc.velocity(1.0f * rev / min);
+    drc.velocity(1 * rev / min);
 
     // Exercise + Verify
     expect(throws<hal::timed_out>(
-      [&drc]() { drc.position(1.0f * rev, 1.0f * rev / min); }));
+      [&drc]() { drc.position(1 * rev, 1 * rev / min); }));
     // The position command wasn't sent.
     expect(that % 3 == b.transceiver.sent.size());
     expect(that % b.clock.ticks >= 10'000);
 
     // The call after it sends again.
-    expect(nothrow([&drc]() { drc.velocity(3.0f * rev / min); }));
+    expect(nothrow([&drc]() { drc.velocity(3 * rev / min); }));
     expect(that % 4 == b.transceiver.sent.size());
   };
 
   "a reply to some other command doesn't end the wait"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
-    drc.velocity(1.0f * rev / min);
+    drc.velocity(1 * rev / min);
     int calls = 0;
     waiter.on_block = [&b, &calls]() {
       calls++;
@@ -391,7 +458,7 @@ void rmd_drc_test()
     };
 
     // Exercise
-    drc.velocity(2.0f * rev / min);
+    drc.velocity(2 * rev / min);
 
     // Verify
     expect(that % 2 == calls);
@@ -401,7 +468,7 @@ void rmd_drc_test()
   "request() waits for its reply and decodes status 2"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
     waiter.on_block = [&b]() {
       // 30 C, -100 current, -720 dps, encoder 16,383
@@ -423,7 +490,7 @@ void rmd_drc_test()
   "request() decodes status 1 and its error flags"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
     waiter.on_block = [&b]() {
       // 45 C, 24.0 V, low voltage and over temperature
@@ -454,7 +521,7 @@ void rmd_drc_test()
   "request() sign-extends the 56-bit multi-turn angle"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     b.transceiver.echo = false;
     // -36,000 steps is -360 degrees
     waiter.on_block = [&b]() {
@@ -485,7 +552,7 @@ void rmd_drc_test()
   "clearing the error flags ends on the status 1 reply"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
 
     // Exercise
     drc.system_control(rmd_drc::system::clear_error_flags);
@@ -499,7 +566,7 @@ void rmd_drc_test()
   "replies from other motors and odd frames are ignored"_test = []() {
     // Setup
     bench b;
-    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     auto const before = drc.feedback().replies;
     auto short_frame = reply({ 0x9C, 99, 0, 0, 0, 0, 0, 0 });
     short_frame.length = 4;
@@ -522,10 +589,10 @@ void rmd_drc_test()
 
     // Exercise + Verify
     {
-      rmd_drc first(b.transceiver, b.interrupt, b.clock, b.lock, {});
+      rmd_drc first(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     }
     expect(nothrow([&b]() {
-      rmd_drc second(b.transceiver, b.interrupt, b.clock, b.lock, {});
+      rmd_drc second(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
     }));
   };
 }
