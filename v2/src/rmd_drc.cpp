@@ -382,7 +382,7 @@ rmd_drc::angular_velocity_sensor::angular_velocity_sensor(
   hal::ref<rmd_drc> p_drc)
   : m_drc(p_drc)
   , m_microdegrees_per_step(
-      saturate<hal::i64>(1'000'000.0f / p_drc->gear_ratio()))
+      saturate<hal::i32>(1'000'000.0f / p_drc->gear_ratio()))
 {
 }
 

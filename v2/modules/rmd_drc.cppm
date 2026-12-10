@@ -412,8 +412,9 @@ public:
     hal::microdegrees_per_second driver_read() override;
 
     hal::ref<rmd_drc> m_drc;
-    /// Output shaft µ°/s per motor shaft °/s: 1,000,000 / gear ratio, rounded
-    hal::i64 m_microdegrees_per_step;
+    /// Output shaft µ°/s per motor shaft °/s: 1,000,000 / gear ratio, rounded.
+    /// An i32 holds it for any gear ratio above 0.0005.
+    hal::i32 m_microdegrees_per_step;
   };
 
   /**
