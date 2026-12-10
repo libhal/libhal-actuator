@@ -28,6 +28,7 @@ void application()
   using namespace std::chrono_literals;
   using mp_units::si::unit_symbols::Hz;
   using namespace mp_units::angular::unit_symbols;
+  constexpr auto mdeg = mp_units::si::milli<mp_units::angular::degree>;
 
   auto console = resources::console();
   hal::write(*console, "[rc_servo] Application Starting...\n");
@@ -41,8 +42,9 @@ void application()
       servo.position(degrees * deg);
       hal::sleep_for(2s);
     }
-    for (float degrees = 90.0f; degrees >= 0.0f; degrees -= 4.5f) {
-      servo.position(degrees * deg);
+    // 4.5 degrees is 4,500 millidegrees.
+    for (int millidegrees = 90'000; millidegrees >= 0; millidegrees -= 4'500) {
+      servo.position(millidegrees * mdeg);
       hal::sleep_for(50ms);
     }
     hal::write(*console, "[rc_servo] limp\n");
