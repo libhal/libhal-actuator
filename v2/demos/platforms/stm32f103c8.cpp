@@ -28,6 +28,12 @@ hal::static_ref<hal::steady_clock> clock()
   return counter;
 }
 
+hal::static_ref<hal::basic_lock> single_context_lock()
+{
+  static hal::no_op_lock lock;
+  return lock;
+}
+
 hal::static_ref<hal::output_pin> status_led()
 {
   static hal::stm32f1::output_pin led({ .port = 'C', .pin = 13 });
@@ -64,12 +70,11 @@ hal::pwm16_channel servo_pwm()
 namespace {
 hal::static_ref<hal::stm32f1::can> can_device()
 {
-  static hal::no_op_lock single_context;
   static std::array<hal::can_message, 16> receive_buffer{};
   // PB8/PB9: the CAN pins on the MicroMod connector. 1 Mbit/s is the RMD
   // motors' default.
   static hal::stm32f1::can can1(
-    single_context,
+    single_context_lock(),
     receive_buffer,
     { .pins = hal::stm32f1::can_pins::pb9_pb8,
       .baud_rate = 1'000'000 * mp_units::si::hertz });
