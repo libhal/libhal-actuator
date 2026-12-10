@@ -48,71 +48,73 @@ void print_feedback(hal::serial& p_console, hal::actuator::rmd_drc& p_drc)
 void application()
 {
   using namespace std::chrono_literals;
-  using mp_units::angular::unit_symbols::rev;
-  using mp_units::si::unit_symbols::min;
+  using namespace mp_units::angular::unit_symbols;
+  using mp_units::si::unit_symbols::s;
+  using read = hal::actuator::rmd_drc::read;
 
   auto console = resources::console();
   hal::write(*console, "[rmd_drc] Application Starting...\n");
 
-  // Accept the replies of motors 0x141 to 0x15F.
-  resources::can_mask_filter()->allow(
-    hal::can_mask{ .id = 0x140, .mask = 0x7E0 });
-
-  static hal::no_op_lock single_context;
   hal::actuator::rmd_drc drc(resources::can_transceiver(),
                              resources::can_interrupt(),
+                             *resources::can_mask_filter(),
                              resources::clock(),
-                             single_context,
-                             { .id = 1, .gear_ratio = 6.0f });
+                             resources::single_context_lock(),
+                             { .id = 1, .gear_ratio = 6 });
   hal::write(*console, "[rmd_drc] motor 1 is running\n");
-  hal::actuator::rmd_drc::velocity_servo servo(
-    drc, { .velocity = 10.0f * rev / min });
-  hal::actuator::rmd_drc::motor motor(drc, 10.0f * rev / min);
+  hal::actuator::rmd_drc::velocity_servo servo(drc,
+                                               { .velocity = 60 * deg / s });
+  hal::actuator::rmd_drc::motor motor(drc, 60 * deg / s);
+
+  // Moves are relative to where the output shaft is at startup. The motor
+  // reports its angle in 0.01 degree steps at the motor shaft.
+  drc.request(read::multi_turn_angle);
+  hal::microdegrees const home{ (drc.feedback().multi_turn_angle * 10'000) /
+                                  drc.gear_ratio(),
+                                hal::microdegrees::unit };
+  auto const max_speed = 90 * deg / s;
 
   while (true) {
-    hal::write(*console, "[rmd_drc] spin at 5 rpm\n");
-    drc.velocity(5.0f * rev / min);
-    for (int i = 0; i < 4; i++) {
-      hal::sleep_for(500ms);
+    for (auto const offset : { 90, 180, -90, 0 }) {
+      hal::print<64>(
+        *console, "[rmd_drc] move to %d degrees from home\n", offset);
+      drc.position(home + (offset * deg), max_speed);
+      hal::sleep_for(3s);
       print_feedback(*console, drc);
     }
 
-    for (auto const turns : { 0.0f, 0.25f, 0.5f, 0.0f }) {
-      hal::print<64>(*console,
-                     "[rmd_drc] move to %d/100 turn\n",
-                     static_cast<int>(turns * 100.0f));
-      drc.position(turns * rev, 10.0f * rev / min);
-      hal::sleep_for(2s);
-      print_feedback(*console, drc);
+    for (auto const speed : { 60, -60 }) {
+      hal::print<64>(*console, "[rmd_drc] spin at %d degrees/s\n", speed);
+      drc.velocity(speed * deg / s);
+      for (int i = 0; i < 3; i++) {
+        hal::sleep_for(1s);
+        print_feedback(*console, drc);
+      }
     }
 
-    for (auto const turns : { 0.5f, -0.5f, 0.0f }) {
-      hal::print<64>(*console,
-                     "[rmd_drc] servo to %d/100 turn\n",
-                     static_cast<int>(turns * 100.0f));
-      servo.position(turns * rev);
+    for (auto const offset : { 180, -180, 0 }) {
+      hal::print<64>(
+        *console, "[rmd_drc] servo to %d degrees from home\n", offset);
+      servo.position(home + (offset * deg));
       while (servo.is_moving()) {
         hal::sleep_for(100ms);
       }
       hal::print<64>(
         *console,
-        "[rmd_drc] servo at %d/100 turn\n",
-        static_cast<int>(servo.position().numerical_value_in(rev) * 100.0f));
+        "[rmd_drc] servo at %lld degrees from home\n",
+        static_cast<long long>(
+          hal::to_degrees(servo.position() - home).numerical_value_in(deg)));
     }
 
-    for (auto const power : { 0.5f, -0.5f }) {
-      hal::print<64>(*console,
-                     "[rmd_drc] motor at %d%% power\n",
-                     static_cast<int>(power * 100.0f));
-      motor.power(power);
+    for (auto const percent : { 50, -50 }) {
+      hal::print<64>(*console, "[rmd_drc] motor at %d%% power\n", percent);
+      motor.power(hal::scale<int>{ percent, -100, 100 });
       hal::sleep_for(2s);
       print_feedback(*console, drc);
     }
 
     hal::write(*console, "[rmd_drc] stop\n");
-    drc.velocity(0.0f * rev / min);
-    drc.system_control(hal::actuator::rmd_drc::system::stop);
-    hal::sleep_for(2s);
-    drc.system_control(hal::actuator::rmd_drc::system::running);
+    drc.velocity(0 * deg / s);
+    hal::sleep_for(1s);
   }
 }

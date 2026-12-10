@@ -49,24 +49,27 @@ namespace hal::actuator {
  *
  * # Units
  *
- * Commands take speeds and positions at the output shaft, after the gearbox:
- * the driver multiplies them by `settings::gear_ratio` for the motor.
- * `feedback()` holds the raw values the motor reports, which are at the motor
- * shaft. Divide its angle and speed by `gear_ratio()` for the output shaft.
+ * Commands take speeds and positions at the output shaft, after the gearbox,
+ * as integers: `hal::microdegrees` and `hal::microdegrees_per_second`. The
+ * driver multiplies them by `settings::gear_ratio` for the motor and rounds
+ * to the protocol's steps, with no float math. `feedback()` holds the raw
+ * values the motor reports, which are at the motor shaft. Divide its angle
+ * and speed by `gear_ratio()` for the output shaft.
  *
  * # Wiring
  *
- * The CAN bus must run at the motor's baud rate, 1 Mbit/s by default, and its
- * hardware filters must accept ID 0x140 + the motor's ID. Several motors on
- * one bus can share one mask filter: 0x140 with mask 0x7E0 accepts IDs 1 to
- * 31.
+ * The CAN bus must run at the motor's baud rate, 1 Mbit/s by default. The
+ * constructor sets the mask filter it gets to accept only the motor's ID,
+ * 0x140 + `settings::id`, so give each motor its own filter.
  *
  * Usage:
  *
  * ```cpp
- * hal::actuator::rmd_drc drc(transceiver, interrupt, clock, lock,
- *                            { .id = 1, .gear_ratio = 6.0f });
- * drc.velocity(10.0f * rpm);
+ * using namespace mp_units::angular::unit_symbols;
+ * using mp_units::si::unit_symbols::s;
+ * hal::actuator::rmd_drc drc(transceiver, interrupt, filter, clock, lock,
+ *                            { .id = 1, .gear_ratio = 6 });
+ * drc.velocity(60 * deg / s);
  * drc.request(hal::actuator::rmd_drc::read::multi_turn_angle);
  * auto const angle = drc.feedback().multi_turn_angle;
  * ```
@@ -145,7 +148,7 @@ public:
     /// The motor's ID, from 1 to 32. The motor uses CAN ID 0x140 + this.
     hal::u8 id = 1;
     /// Turns of the motor shaft per turn of the output shaft
-    float gear_ratio = 1.0f;
+    hal::u16 gear_ratio = 1;
     /// The longest time to wait for a reply after sending a command
     hal::time_duration reply_timeout = std::chrono::milliseconds(10);
   };
@@ -158,13 +161,15 @@ public:
    * @param p_transceiver - the CAN bus the motor is on
    * @param p_interrupt - receive interrupt of the same bus. The driver
    * subscribes to the motor's replies for its whole lifetime.
+   * @param p_filter - a hardware filter of the same bus. The constructor sets
+   * it to accept only the motor's ID, and doesn't change it after that.
    * @param p_clock - measures the reply timeout
    * @param p_lock - held for each exchange with the motor. Share one lock
    * between every context that uses this driver, or pass a
    * `hal::no_op_lock` when only one context does.
    * @param p_settings - the motor's ID, gear ratio and reply timeout
    * @throws hal::argument_out_of_domain - if `p_settings.id` is not 1 to 32,
-   * or the gear ratio isn't a positive number
+   * or the gear ratio is 0
    * @throws hal::subscription_busy - if `p_interrupt` already has a
    * subscriber
    * @throws hal::timed_out - if the motor doesn't reply within the reply
@@ -172,6 +177,7 @@ public:
    */
   rmd_drc(hal::ref<hal::can_transceiver> p_transceiver [[clang::lifetimebound]],
           hal::ref<hal::can_interrupt> p_interrupt [[clang::lifetimebound]],
+          hal::can_mask_filter& p_filter,
           hal::ref<hal::steady_clock> p_clock [[clang::lifetimebound]],
           hal::ref<hal::basic_lock> p_lock [[clang::lifetimebound]],
           settings const& p_settings);
@@ -188,11 +194,12 @@ public:
    * Returns once the command is sent, without waiting for its reply.
    *
    * @param p_speed - speed of the output shaft. Positive is clockwise,
-   * looking at the shaft. Clamped to what the protocol can carry.
+   * looking at the shaft. Rounded to the protocol's 0.01 degree per second
+   * steps at the motor shaft, and clamped to what the protocol can carry.
    * @throws hal::timed_out - if the last command got no reply within the
    * reply timeout. This command isn't sent then.
    */
-  void velocity(hal::rpm p_speed);
+  void velocity(hal::microdegrees_per_second p_speed);
 
   /**
    * @brief Move the output shaft to a position
@@ -200,13 +207,16 @@ public:
    * Returns once the command is sent, without waiting for its reply.
    *
    * @param p_position - position of the output shaft, measured from the
-   * motor's zero position. Clamped to what the protocol can carry.
+   * motor's zero position. Rounded to the protocol's 0.01 degree steps at
+   * the motor shaft, and clamped to what the protocol can carry.
    * @param p_max_speed - the fastest the output shaft may turn on the way.
-   * Its sign is ignored. Clamped to what the protocol can carry.
+   * Its sign is ignored. Rounded to whole degrees per second at the motor
+   * shaft, and clamped to what the protocol can carry.
    * @throws hal::timed_out - if the last command got no reply within the
    * reply timeout. This command isn't sent then.
    */
-  void position(hal::revolutions p_position, hal::rpm p_max_speed);
+  void position(hal::microdegrees p_position,
+                hal::microdegrees_per_second p_max_speed);
 
   /**
    * @brief Read part of the motor's state into `feedback()`
@@ -233,15 +243,15 @@ public:
   /**
    * @brief The motor's state from its latest replies
    *
-   * Safe to call while replies arrive: the copy is never a mix of two
+   * Safe to call while replies arrive. The copy is never a mix of two
    * replies.
    *
    * @return feedback_t - a copy of the latest feedback
    */
   [[nodiscard]] feedback_t feedback() const;
 
-  /// @return float - turns of the motor shaft per turn of the output shaft
-  [[nodiscard]] float gear_ratio() const noexcept
+  /// @return hal::u16 - turns of the motor shaft per turn of the output shaft
+  [[nodiscard]] hal::u16 gear_ratio() const noexcept
   {
     return m_gear_ratio;
   }
@@ -276,9 +286,9 @@ public:
 
   private:
     void driver_enable(bool p_state) override;
-    void driver_position(hal::revolutions p_target_position) override;
+    void driver_position(hal::microdegrees p_target_position) override;
     position_range_t driver_position_range() override;
-    hal::revolutions driver_position() override;
+    hal::microdegrees driver_position() override;
     bool driver_is_moving() override;
     void driver_configure(
       hal::velocity_servo::settings const& p_settings) override;
@@ -286,7 +296,7 @@ public:
     range_t driver_velocity_range() override;
 
     hal::ref<rmd_drc> m_drc;
-    hal::rpm m_velocity;
+    hal::microdegrees_per_second m_velocity;
   };
 
   /**
@@ -306,10 +316,9 @@ public:
      * @param p_drc - the motor. It must outlive this object.
      * @param p_max_speed - speed of the output shaft at 100% power. Its sign
      * is ignored.
-     * @throws hal::argument_out_of_domain - if `p_max_speed` is NaN
      */
     motor(hal::ref<rmd_drc> p_drc [[clang::lifetimebound]],
-          hal::rpm p_max_speed);
+          hal::microdegrees_per_second p_max_speed);
     motor(motor const&) = delete;
     motor& operator=(motor const&) = delete;
     motor(motor&&) = delete;
@@ -319,7 +328,8 @@ public:
     void driver_power(hal::spercent16 p_power) override;
 
     hal::ref<rmd_drc> m_drc;
-    hal::rpm m_max_speed;
+    /// Speed at 100% power, in microdegrees per second, from 0 to 2^47
+    hal::i64 m_max_speed;
   };
 
 private:
@@ -338,8 +348,8 @@ private:
   feedback_t m_feedback{};
   hal::u64 m_deadline = 0;
   hal::time_duration m_reply_timeout;
-  float m_gear_ratio;
   hal::u32 m_id;
+  hal::u16 m_gear_ratio;
   /// Incremented before and after each update of `m_feedback` by the
   /// interrupt, so an odd value means an update is in progress.
   hal::u32 volatile m_sequence = 0;

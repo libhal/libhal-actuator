@@ -21,6 +21,8 @@ export namespace resources {
 // storage. static_ref proves that at compile time: a non-static object won't
 // convert to it.
 hal::static_ref<hal::steady_clock> clock();
+/// The lock to pass drivers that only one context uses
+hal::static_ref<hal::basic_lock> single_context_lock();
 hal::static_ref<hal::output_pin> status_led();
 hal::static_ref<hal::serial> console();
 hal::static_ref<hal::pwm16> pwm();
