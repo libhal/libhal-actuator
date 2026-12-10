@@ -123,17 +123,19 @@ void application()
       static_cast<int>(
         hal::to_revolutions(count, scale).numerical_value_in(rev) * 100.0f));
 
-    using mp_units::si::unit_symbols::A;
     using mp_units::si::unit_symbols::K;
-    using mp_units::si::unit_symbols::s;
-    using mp_units::si::unit_symbols::V;
+    auto const degrees_per_second = hal::to_degrees_per_second(speed.read());
+    auto const milliamperes = hal::to_milliamperes(current.read());
+    auto const millivolts = hal::to_millivolts(voltage.read());
     hal::print<128>(
       *console,
-      "[rmd_drc] sensors: %d K, %d/100 rev/s, %d mA, %d mV\n",
+      "[rmd_drc] sensors: %d K, %lld dps, %lld mA, %lld mV\n",
       static_cast<int>(temperature.read().numerical_value_in(K)),
-      static_cast<int>(speed.read().numerical_value_in(rev / s) * 100.0f),
-      static_cast<int>(current.read().numerical_value_in(A) * 1000.0f),
-      static_cast<int>(voltage.read().numerical_value_in(V) * 1000.0f));
+      static_cast<long long>(
+        degrees_per_second.numerical_value_in(degrees_per_second.unit)),
+      static_cast<long long>(
+        milliamperes.numerical_value_in(milliamperes.unit)),
+      static_cast<long long>(millivolts.numerical_value_in(millivolts.unit)));
 
     hal::write(*console, "[rmd_drc] stop\n");
     drc.velocity(0.0f * rev / min);

@@ -384,9 +384,12 @@ public:
   /**
    * @brief An RMD DRC motor's speed as a `hal::angular_velocity_sensor`
    *
-   * The speed is the output shaft's: the motor shaft's speed, which the motor
-   * reports in whole degrees per second, divided by the gear ratio. Positive
-   * is clockwise.
+   * The speed is the output shaft's, in microdegrees per second. The motor
+   * reports its own shaft's speed in whole degrees per second; this multiplies
+   * it by 1,000,000 / gear ratio, which the constructor rounds to a whole
+   * number once, so a read does no division. The rounding is off by at most
+   * 0.5 µ°/s per °/s, far below the motor's 1 °/s steps. Positive is
+   * clockwise.
    *
    * `read()` requests status 2 from the motor and waits for the reply.
    */
@@ -406,16 +409,19 @@ public:
     angular_velocity_sensor& operator=(angular_velocity_sensor&&) = delete;
 
   private:
-    hal::angular_velocity driver_read() override;
+    hal::microdegrees_per_second driver_read() override;
 
     hal::ref<rmd_drc> m_drc;
+    /// Output shaft µ°/s per motor shaft °/s: 1,000,000 / gear ratio, rounded
+    hal::i64 m_microdegrees_per_step;
   };
 
   /**
    * @brief An RMD DRC motor's torque current as a `hal::current_sensor`
    *
-   * The motor reports -2,048 to 2,048 for -33 A to 33 A. The sign follows the
-   * direction of the torque.
+   * The motor reports -2,048 to 2,048 for -33 A to 33 A, so one step is
+   * 16,113.28125 µA. Readings round to the nearest microampere. The sign
+   * follows the direction of the torque.
    *
    * `read()` requests status 2 from the motor and waits for the reply.
    */
@@ -434,7 +440,7 @@ public:
     current_sensor& operator=(current_sensor&&) = delete;
 
   private:
-    hal::amperes driver_read() override;
+    hal::microamperes driver_read() override;
 
     hal::ref<rmd_drc> m_drc;
   };
@@ -442,7 +448,7 @@ public:
   /**
    * @brief An RMD DRC motor's supply voltage as a `hal::volt_sensor`
    *
-   * The motor reports it in 0.1 V steps.
+   * The motor reports it in 0.1 V steps, which are exactly 100,000 µV.
    *
    * `read()` requests status 1 from the motor and waits for the reply.
    */
@@ -461,7 +467,7 @@ public:
     volt_sensor& operator=(volt_sensor&&) = delete;
 
   private:
-    hal::volts driver_read() override;
+    hal::microvolts driver_read() override;
 
     hal::ref<rmd_drc> m_drc;
   };

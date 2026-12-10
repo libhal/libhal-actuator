@@ -831,7 +831,7 @@ void sensors_test()
            0.001f);
   };
 
-  "volt_sensor reads status 1 in volts"_test = [&status_1]() {
+  "volt_sensor reads status 1 in microvolts"_test = [&status_1]() {
     // Setup
     bench b;
     rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
@@ -843,10 +843,11 @@ void sensors_test()
 
     // Verify
     expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
-    expect(that % std::abs(voltage.numerical_value_in(V) - 24.3f) < 0.001f);
+    // 243 steps of 0.1 V
+    expect(that % 24'300'000 == voltage.numerical_value_in(voltage.unit));
   };
 
-  "current_sensor reads status 2 in amperes"_test = [&status_2]() {
+  "current_sensor reads status 2 in microamperes"_test = [&status_2]() {
     // Setup
     bench b;
     rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
@@ -859,7 +860,28 @@ void sensors_test()
     // Verify
     // -1,024 of 2,048 is half of -33 A
     expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
-    expect(that % -16.5f == current.numerical_value_in(A));
+    expect(that % -16'500'000 == current.numerical_value_in(current.unit));
+  };
+
+  "current_sensor rounds to the nearest microampere"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.clock, b.lock, {});
+    rmd_drc::current_sensor sensor(drc);
+    // Current of 3 steps, then -3 steps
+    bytes reply{ 0x9C, 0, 0x03, 0x00, 0, 0, 0, 0 };
+    b.transceiver.respond = [&reply](bytes& p_reply) { p_reply = reply; };
+
+    // Exercise
+    auto const positive = sensor.read();
+    reply[2] = 0xFD;
+    reply[3] = 0xFF;
+    auto const negative = sensor.read();
+
+    // Verify
+    // 3 * 16,113.28125 = 48,339.84375
+    expect(that % 48'340 == positive.numerical_value_in(positive.unit));
+    expect(that % -48'340 == negative.numerical_value_in(negative.unit));
   };
 
   "angular_velocity_sensor reads the output shaft's speed"_test =
@@ -877,11 +899,10 @@ void sensors_test()
       auto const speed = sensor.read();
 
       // Verify
-      // -720 dps is -2 turns per second of the motor, -1/3 of the output
+      // -720 dps at the motor is -120 dps at the output. The factor
+      // 1,000,000 / 6 rounds to 166,667, so the reading is 240 µ°/s off.
       expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
-      expect(that %
-               std::abs(speed.numerical_value_in(rev / s) + (1.0f / 3.0f)) <
-             0.0001f);
+      expect(that % -120'000'240 == speed.numerical_value_in(speed.unit));
     };
 }
 

@@ -381,18 +381,17 @@ hal::kelvin rmd_drc::temperature_sensor::driver_read()
 rmd_drc::angular_velocity_sensor::angular_velocity_sensor(
   hal::ref<rmd_drc> p_drc)
   : m_drc(p_drc)
+  , m_microdegrees_per_step(
+      saturate<hal::i64>(1'000'000.0f / p_drc->gear_ratio()))
 {
 }
 
-hal::angular_velocity rmd_drc::angular_velocity_sensor::driver_read()
+hal::microdegrees_per_second rmd_drc::angular_velocity_sensor::driver_read()
 {
   m_drc->request(read::status_2);
-  constexpr float degrees_per_revolution = 360.0f;
-  constexpr auto revolutions_per_second =
-    mp_units::angular::revolution / mp_units::si::second;
-  auto const degrees_per_second = static_cast<float>(m_drc->feedback().speed);
-  return (degrees_per_second / (degrees_per_revolution * m_drc->gear_ratio())) *
-         revolutions_per_second;
+  hal::i64 const degrees_per_second = m_drc->feedback().speed;
+  return { degrees_per_second * m_microdegrees_per_step,
+           hal::microdegrees_per_second::unit };
 }
 
 rmd_drc::current_sensor::current_sensor(hal::ref<rmd_drc> p_drc)
@@ -400,13 +399,17 @@ rmd_drc::current_sensor::current_sensor(hal::ref<rmd_drc> p_drc)
 {
 }
 
-hal::amperes rmd_drc::current_sensor::driver_read()
+hal::microamperes rmd_drc::current_sensor::driver_read()
 {
   m_drc->request(read::status_2);
-  // -2,048 to 2,048 is -33 A to 33 A
-  constexpr float amperes_per_step = 33.0f / 2048.0f;
-  auto const steps = static_cast<float>(m_drc->feedback().torque_current);
-  return (steps * amperes_per_step) * mp_units::si::ampere;
+  // -2,048 to 2,048 is -33 A to 33 A: one step is 33,000,000 / 2,048 µA,
+  // which is 515,625 / 32. Dividing by 32 is a shift, not a library call.
+  constexpr hal::i64 numerator = 515'625;
+  constexpr hal::i64 denominator = 32;
+  hal::i64 const scaled = m_drc->feedback().torque_current * numerator;
+  // Round half away from zero
+  auto const half = (scaled < 0) ? -(denominator / 2) : (denominator / 2);
+  return { (scaled + half) / denominator, hal::microamperes::unit };
 }
 
 rmd_drc::volt_sensor::volt_sensor(hal::ref<rmd_drc> p_drc)
@@ -414,12 +417,12 @@ rmd_drc::volt_sensor::volt_sensor(hal::ref<rmd_drc> p_drc)
 {
 }
 
-hal::volts rmd_drc::volt_sensor::driver_read()
+hal::microvolts rmd_drc::volt_sensor::driver_read()
 {
   m_drc->request(read::status_1);
-  constexpr float volts_per_step = 0.1f;
-  auto const steps = static_cast<float>(m_drc->feedback().volts);
-  return (steps * volts_per_step) * mp_units::si::volt;
+  constexpr hal::i64 microvolts_per_step = 100'000;
+  return { m_drc->feedback().volts * microvolts_per_step,
+           hal::microvolts::unit };
 }
 
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
