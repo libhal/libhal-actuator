@@ -43,7 +43,7 @@ namespace hal::actuator {
  * using namespace mp_units::angular::unit_symbols;
  * pca9685.frequency(50 * Hz);
  * hal::actuator::rc_servo servo(pca9685.channels()[0]);
- * servo.position(45 * deg);
+ * servo.position(45 * deg);  // any integer angle converts exactly
  * ```
  *
  * The output stays low until the first `position()` or `enable(true)`.
@@ -60,9 +60,9 @@ public:
   struct settings
   {
     /// The position `min_pulse` moves the servo to
-    hal::revolutions min_position = 0 * mp_units::angular::degree;
+    hal::microdegrees min_position = 0 * mp_units::angular::degree;
     /// The position `max_pulse` moves the servo to
-    hal::revolutions max_position = 90 * mp_units::angular::degree;
+    hal::microdegrees max_position = 90 * mp_units::angular::degree;
     /// The pulse width for `min_position`
     std::chrono::microseconds min_pulse{ 1000 };
     /// The pulse width for `max_position`
@@ -87,13 +87,24 @@ private:
   /// position again, or the middle of the range if none was set.
   void driver_enable(bool p_state) override;
   /// Clamps the position to the settings' range and sends its pulse width.
-  void driver_position(hal::revolutions p_position) override;
+  void driver_position(hal::microdegrees p_position) override;
   position_range_t driver_position_range() override;
 
   void send_pulse() const;
 
   hal::pwm16_channel m_pwm;
-  settings m_settings;
-  hal::revolutions m_position;
+  /// The settings' range, low to high
+  hal::i64 m_low;
+  hal::i64 m_high;
+  /// The last position, from `m_low` to `m_high`
+  hal::i64 m_position;
+  /// Microseconds of pulse per microdegree past `m_low`, shifted right by
+  /// `m_shift`, in 32.32 fixed point. Worked out once, so moves don't divide.
+  hal::u64 m_microseconds_per_microdegree;
+  /// The pulse widths at `m_low` and `m_high`, in microseconds
+  hal::u32 m_low_pulse;
+  hal::u32 m_high_pulse;
+  /// How far the position offset is shifted right, so it fits in 32 bits
+  hal::u8 m_shift;
 };
 }  // namespace hal::actuator
