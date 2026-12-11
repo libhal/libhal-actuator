@@ -946,7 +946,7 @@ void sensors_test()
   // Status 2: -5 C, -1,024 current (0xFC00), -720 dps (0xFD30), encoder 0
   constexpr bytes status_2{ 0x9C, 0xFB, 0x00, 0xFC, 0x30, 0xFD, 0, 0 };
 
-  "temperature_sensor reads status 1 in kelvin"_test = [&status_1]() {
+  "temperature_sensor reads status 1 in nanokelvin"_test = [&status_1]() {
     // Setup
     bench b;
     rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
@@ -958,8 +958,8 @@ void sensors_test()
 
     // Verify
     expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
-    expect(that % std::abs(temperature.numerical_value_in(K) - 313.15f) <
-           0.001f);
+    expect(that % 313'150'000'000 ==
+           temperature.numerical_value_in(temperature.unit));
   };
 
   "volt_sensor reads status 1 in microvolts"_test = [&status_1]() {

@@ -128,14 +128,16 @@ void application()
                    static_cast<long long>(count),
                    static_cast<long long>(hundredths));
 
-    using mp_units::si::unit_symbols::K;
+    auto const celsius = hal::to_celsius(temperature.read())
+                           .quantity_from(mp_units::si::ice_point)
+                           .numerical_value_in(mp_units::si::degree_Celsius);
     auto const degrees_per_second = hal::to_degrees_per_second(speed.read());
     auto const milliamperes = hal::to_milliamperes(current.read());
     auto const millivolts = hal::to_millivolts(voltage.read());
     hal::print<128>(
       *console,
-      "[rmd_drc] sensors: %d K, %lld dps, %lld mA, %lld mV\n",
-      static_cast<int>(temperature.read().numerical_value_in(K)),
+      "[rmd_drc] sensors: %lld C, %lld dps, %lld mA, %lld mV\n",
+      static_cast<long long>(celsius),
       static_cast<long long>(
         degrees_per_second.numerical_value_in(degrees_per_second.unit)),
       static_cast<long long>(

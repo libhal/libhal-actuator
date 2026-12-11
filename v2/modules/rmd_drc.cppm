@@ -386,7 +386,7 @@ public:
     temperature_sensor& operator=(temperature_sensor&&) = delete;
 
   private:
-    hal::kelvin driver_read() override;
+    hal::nanokelvin driver_read() override;
 
     hal::ref<rmd_drc> m_drc;
   };

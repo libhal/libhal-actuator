@@ -398,13 +398,14 @@ rmd_drc::temperature_sensor::temperature_sensor(hal::ref<rmd_drc> p_drc)
 {
 }
 
-hal::kelvin rmd_drc::temperature_sensor::driver_read()
+hal::nanokelvin rmd_drc::temperature_sensor::driver_read()
 {
   m_drc->request(read::status_1);
-  constexpr float kelvin_at_zero_celsius = 273.15f;
-  auto const celsius = static_cast<float>(m_drc->feedback().temperature);
-  return mp_units::delta<mp_units::si::kelvin>(celsius +
-                                               kelvin_at_zero_celsius);
+  constexpr hal::i64 nanokelvin_per_celsius = 1'000'000'000;
+  constexpr hal::i64 nanokelvin_at_zero_celsius = 273'150'000'000;
+  hal::i64 const celsius = m_drc->feedback().temperature;
+  return mp_units::delta<mp_units::si::nano<mp_units::si::kelvin>>(
+    (celsius * nanokelvin_per_celsius) + nanokelvin_at_zero_celsius);
 }
 
 rmd_drc::angular_velocity_sensor::angular_velocity_sensor(
