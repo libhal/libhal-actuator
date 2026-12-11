@@ -90,20 +90,21 @@ private:
   void driver_position(hal::microdegrees p_position) override;
   position_range_t driver_position_range() override;
 
+  [[nodiscard]] hal::u32 pulse_at(hal::i64 p_position) const;
   void send_pulse() const;
 
   hal::pwm16_channel m_pwm;
   /// The settings' range, low to high
   hal::i64 m_low;
   hal::i64 m_high;
-  /// The last position, from `m_low` to `m_high`
-  hal::i64 m_position;
   /// Microseconds of pulse per microdegree past `m_low`, shifted right by
-  /// `m_shift`, in 32.32 fixed point. Worked out once, so moves don't divide.
-  hal::u64 m_microseconds_per_microdegree;
-  /// The pulse widths at `m_low` and `m_high`, in microseconds
+  /// `m_shift`, in signed 32.32 fixed point. Negative when the pulse shrinks
+  /// as the position grows. Worked out once, so moves don't divide.
+  hal::i64 m_microseconds_per_microdegree;
+  /// The pulse width at `m_low`, in microseconds
   hal::u32 m_low_pulse;
-  hal::u32 m_high_pulse;
+  /// The last pulse width sent, in microseconds
+  hal::u32 m_pulse;
   /// How far the position offset is shifted right, so it fits in 32 bits
   hal::u8 m_shift;
 };
