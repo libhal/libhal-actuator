@@ -65,6 +65,12 @@ void application()
   hal::actuator::rmd_drc::velocity_servo servo(drc,
                                                { .velocity = 60 * deg / s });
   hal::actuator::rmd_drc::motor motor(drc, 60 * deg / s);
+  hal::actuator::rmd_drc::rotation_sensor rotation(drc);
+  auto const scale = rotation.scale();
+  hal::actuator::rmd_drc::temperature_sensor temperature(drc);
+  hal::actuator::rmd_drc::angular_velocity_sensor speed(drc);
+  hal::actuator::rmd_drc::current_sensor current(drc);
+  hal::actuator::rmd_drc::volt_sensor voltage(drc);
 
   // Moves are relative to where the output shaft is at startup. The motor
   // reports its angle in 0.01 degree steps at the motor shaft.
@@ -83,9 +89,9 @@ void application()
       print_feedback(*console, drc);
     }
 
-    for (auto const speed : { 60, -60 }) {
-      hal::print<64>(*console, "[rmd_drc] spin at %d degrees/s\n", speed);
-      drc.velocity(speed * deg / s);
+    for (auto const rate : { 60, -60 }) {
+      hal::print<64>(*console, "[rmd_drc] spin at %d degrees/s\n", rate);
+      drc.velocity(rate * deg / s);
       for (int i = 0; i < 3; i++) {
         hal::sleep_for(1s);
         print_feedback(*console, drc);
@@ -112,6 +118,31 @@ void application()
       hal::sleep_for(2s);
       print_feedback(*console, drc);
     }
+
+    // Hundredths of a turn of the output shaft, rounded
+    auto const count = rotation.read();
+    auto const hundredths = hal::divide<hal::rounding::round, hal::i64>(
+      { .num = count * 100 * scale.revolutions, .den = scale.counts });
+    hal::print<96>(*console,
+                   "[rmd_drc] rotation %lld counts = %lld/100 turn\n",
+                   static_cast<long long>(count),
+                   static_cast<long long>(hundredths));
+
+    auto const celsius = hal::to_celsius(temperature.read())
+                           .quantity_from(mp_units::si::ice_point)
+                           .numerical_value_in(mp_units::si::degree_Celsius);
+    auto const degrees_per_second = hal::to_degrees_per_second(speed.read());
+    auto const milliamperes = hal::to_milliamperes(current.read());
+    auto const millivolts = hal::to_millivolts(voltage.read());
+    hal::print<128>(
+      *console,
+      "[rmd_drc] sensors: %lld C, %lld dps, %lld mA, %lld mV\n",
+      static_cast<long long>(celsius),
+      static_cast<long long>(
+        degrees_per_second.numerical_value_in(degrees_per_second.unit)),
+      static_cast<long long>(
+        milliamperes.numerical_value_in(milliamperes.unit)),
+      static_cast<long long>(millivolts.numerical_value_in(millivolts.unit)));
 
     hal::write(*console, "[rmd_drc] stop\n");
     drc.velocity(0 * deg / s);

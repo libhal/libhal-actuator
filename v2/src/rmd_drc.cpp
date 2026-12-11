@@ -373,6 +373,90 @@ void rmd_drc::motor::driver_power(hal::spercent16 p_power)
   m_drc->velocity({ speed, hal::microdegrees_per_second::unit });
 }
 
+rmd_drc::rotation_sensor::rotation_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::i64 rmd_drc::rotation_sensor::driver_read()
+{
+  m_drc->request(read::multi_turn_angle);
+  return m_drc->feedback().multi_turn_angle;
+}
+
+hal::rotation_scale rmd_drc::rotation_sensor::driver_scale()
+{
+  // 36,000 steps of 0.01 degrees per turn of the motor shaft. The gear ratio
+  // is at least 1 and under 2^16, so this fits in 32 bits.
+  constexpr hal::u32 steps_per_revolution = 36'000;
+  return { .counts = steps_per_revolution * m_drc->gear_ratio(),
+           .revolutions = 1 };
+}
+
+rmd_drc::temperature_sensor::temperature_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::nanokelvin rmd_drc::temperature_sensor::driver_read()
+{
+  m_drc->request(read::status_1);
+  constexpr hal::i64 nanokelvin_per_celsius = 1'000'000'000;
+  constexpr hal::i64 nanokelvin_at_zero_celsius = 273'150'000'000;
+  hal::i64 const celsius = m_drc->feedback().temperature;
+  return mp_units::delta<mp_units::si::nano<mp_units::si::kelvin>>(
+    (celsius * nanokelvin_per_celsius) + nanokelvin_at_zero_celsius);
+}
+
+rmd_drc::angular_velocity_sensor::angular_velocity_sensor(
+  hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::microdegrees_per_second rmd_drc::angular_velocity_sensor::driver_read()
+{
+  // The motor reports whole degrees per second at the motor shaft.
+  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
+  m_drc->request(read::status_2);
+  return {
+    to_output_units<hal::rounding::round, microdegrees_per_second_per_step>(
+      m_drc->feedback().speed, *m_drc),
+    hal::microdegrees_per_second::unit
+  };
+}
+
+rmd_drc::current_sensor::current_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::microamperes rmd_drc::current_sensor::driver_read()
+{
+  m_drc->request(read::status_2);
+  // -2,048 to 2,048 is -33 A to 33 A: one step is 33,000,000 / 2,048 µA,
+  // which is 515,625 / 32. Dividing by 32 is a shift, not a library call.
+  constexpr hal::i64 numerator = 515'625;
+  constexpr hal::i64 denominator = 32;
+  hal::i64 const scaled = m_drc->feedback().torque_current * numerator;
+  // Round half away from zero
+  auto const half = (scaled < 0) ? -(denominator / 2) : (denominator / 2);
+  return { (scaled + half) / denominator, hal::microamperes::unit };
+}
+
+rmd_drc::volt_sensor::volt_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::microvolts rmd_drc::volt_sensor::driver_read()
+{
+  m_drc->request(read::status_1);
+  constexpr hal::i64 microvolts_per_step = 100'000;
+  return { m_drc->feedback().volts * microvolts_per_step,
+           hal::microvolts::unit };
+}
+
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or

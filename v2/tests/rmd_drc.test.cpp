@@ -866,10 +866,186 @@ void motor_test()
   };
 }
 
+void rotation_sensor_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  "rotation_sensor reads the multi-turn angle"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    rmd_drc::rotation_sensor sensor(drc);
+    // -324,000 steps = -9 turns of the motor = -1.5 turns of the output
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x92, 0x60, 0x0E, 0xFB, 0xFF, 0xFF, 0xFF, 0xFF };
+    };
+
+    // Exercise
+    auto const count = sensor.read();
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 0x92 == b.transceiver.sent.back().payload[0]);
+    expect(that % -324'000 == count);
+    expect(that % 216'000U == scale.counts);
+    expect(that % 1U == scale.revolutions);
+    expect(that % -1.5f ==
+           hal::to_revolutions(count, scale).numerical_value_in(rev));
+  };
+
+  "rotation_sensor scale fits the largest gear ratio"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 65'535 });
+    rmd_drc::rotation_sensor sensor(drc);
+
+    // Exercise
+    auto const scale = sensor.scale();
+
+    // Verify
+    // 36,000 * 65,535 = 2,359,260,000, under 2^32
+    expect(that % 2'359'260'000U == scale.counts);
+    expect(that % 1U == scale.revolutions);
+  };
+
+  "rotation_sensor scale doesn't talk to the motor"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_drc::rotation_sensor sensor(drc);
+    auto const sent = b.transceiver.sent.size();
+
+    // Exercise
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 36'000U == scale.counts);
+    expect(that % sent == b.transceiver.sent.size());
+  };
+}
+
+void sensors_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+  using namespace mp_units::si::unit_symbols;
+
+  // Status 1: 40 C, 24.3 V (243 = 0xF3), no errors
+  constexpr bytes status_1{ 0x9A, 40, 0, 0xF3, 0x00, 0, 0, 0 };
+  // Status 2: -5 C, -1,024 current (0xFC00), -720 dps (0xFD30), encoder 0
+  constexpr bytes status_2{ 0x9C, 0xFB, 0x00, 0xFC, 0x30, 0xFD, 0, 0 };
+
+  "temperature_sensor reads status 1 in nanokelvin"_test = [&status_1]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_drc::temperature_sensor sensor(drc);
+    b.transceiver.respond = [&status_1](bytes& p_reply) { p_reply = status_1; };
+
+    // Exercise
+    auto const temperature = sensor.read();
+
+    // Verify
+    expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
+    expect(that % 313'150'000'000 ==
+           temperature.numerical_value_in(temperature.unit));
+  };
+
+  "volt_sensor reads status 1 in microvolts"_test = [&status_1]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_drc::volt_sensor sensor(drc);
+    b.transceiver.respond = [&status_1](bytes& p_reply) { p_reply = status_1; };
+
+    // Exercise
+    auto const voltage = sensor.read();
+
+    // Verify
+    expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
+    // 243 steps of 0.1 V
+    expect(that % 24'300'000 == voltage.numerical_value_in(voltage.unit));
+  };
+
+  "current_sensor reads status 2 in microamperes"_test = [&status_2]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_drc::current_sensor sensor(drc);
+    b.transceiver.respond = [&status_2](bytes& p_reply) { p_reply = status_2; };
+
+    // Exercise
+    auto const current = sensor.read();
+
+    // Verify
+    // -1,024 of 2,048 is half of -33 A
+    expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+    expect(that % -16'500'000 == current.numerical_value_in(current.unit));
+  };
+
+  "current_sensor rounds to the nearest microampere"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_drc::current_sensor sensor(drc);
+    // Current of 3 steps, then -3 steps
+    bytes reply{ 0x9C, 0, 0x03, 0x00, 0, 0, 0, 0 };
+    b.transceiver.respond = [&reply](bytes& p_reply) { p_reply = reply; };
+
+    // Exercise
+    auto const positive = sensor.read();
+    reply[2] = 0xFD;
+    reply[3] = 0xFF;
+    auto const negative = sensor.read();
+
+    // Verify
+    // 3 * 16,113.28125 = 48,339.84375
+    expect(that % 48'340 == positive.numerical_value_in(positive.unit));
+    expect(that % -48'340 == negative.numerical_value_in(negative.unit));
+  };
+
+  "angular_velocity_sensor reads the output shaft's speed"_test =
+    [&status_2]() {
+      // Setup
+      bench b;
+      rmd_drc drc(b.transceiver,
+                  b.interrupt,
+                  b.filter,
+                  b.clock,
+                  b.lock,
+                  { .gear_ratio = 6 });
+      rmd_drc::angular_velocity_sensor sensor(drc);
+      b.transceiver.respond = [&status_2](bytes& p_reply) {
+        p_reply = status_2;
+      };
+
+      // Exercise
+      auto const speed = sensor.read();
+
+      // Verify
+      // -720 dps at the motor is exactly -120 dps at the output.
+      expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+      expect(that % -120'000'000 == speed.numerical_value_in(speed.unit));
+    };
+}
+
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
   rmd_drc_test();
   velocity_servo_test();
   motor_test();
+  rotation_sensor_test();
+  sensors_test();
 }
