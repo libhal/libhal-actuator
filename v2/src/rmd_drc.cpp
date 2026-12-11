@@ -44,23 +44,43 @@ enum class command : hal::byte
 
 /**
  * @brief A value at the output shaft in the protocol's steps at the motor
- * shaft: `p_value * p_gear_ratio / Divisor`, rounded to the nearest step and
+ * shaft: `p_value * gear_ratio() / Divisor`, rounded to the nearest step and
  * clamped to `T`
  *
  * @tparam T - the protocol field's type
  * @tparam Divisor - micro units per protocol step
  */
 template<std::integral T, hal::i64 Divisor>
-T to_motor_steps(hal::i64 p_value, hal::u16 p_gear_ratio)
+T to_motor_steps(hal::i64 p_value, rmd_drc const& p_drc)
 {
   // Clamping to 2^47 first keeps the product in 64 bits, since the gear ratio
   // is under 2^16. Every field saturates well before 2^47 micro units.
   constexpr hal::i64 limit = 140'737'488'355'328;
-  auto const product = std::clamp(p_value, -limit, limit) * p_gear_ratio;
+  auto const product = std::clamp(p_value, -limit, limit) * p_drc.gear_ratio();
   auto const steps = hal::divide<hal::rounding::round, hal::i64>(
     { .num = product, .den = Divisor });
   return static_cast<T>(std::clamp<hal::i64>(
     steps, std::numeric_limits<T>::min(), std::numeric_limits<T>::max()));
+}
+
+/**
+ * @brief Protocol steps at the motor shaft as micro units at the output
+ * shaft: `p_steps * MicrosPerStep / gear_ratio()`, rounded as `Mode` says
+ *
+ * Saturates at the limits of `hal::i64`, which only a multi-turn angle can
+ * reach.
+ *
+ * @tparam Mode - how to round
+ * @tparam MicrosPerStep - micro units per protocol step
+ */
+template<hal::rounding Mode, hal::i64 MicrosPerStep>
+hal::i64 to_output_units(hal::i64 p_steps, rmd_drc const& p_drc)
+{
+  constexpr hal::i64 limit =
+    std::numeric_limits<hal::i64>::max() / MicrosPerStep;
+  auto const micros = std::clamp(p_steps, -limit, limit) * MicrosPerStep;
+  return hal::divide<Mode, hal::i64>(
+    { .num = micros, .den = p_drc.gear_ratio() });
 }
 
 /// Little-endian 16-bit field starting at a payload index
@@ -118,7 +138,7 @@ void rmd_drc::velocity(hal::microdegrees_per_second p_speed)
   // The protocol counts 0.01 degrees per second at the motor shaft.
   constexpr hal::i64 microdegrees_per_step = 10'000;
   auto const speed = to_motor_steps<hal::i32, microdegrees_per_step>(
-    p_speed.numerical_value_in(p_speed.unit), m_gear_ratio);
+    p_speed.numerical_value_in(p_speed.unit), *this);
   auto const bits = static_cast<hal::u32>(speed);
 
   std::lock_guard const hold(*m_lock);
@@ -142,12 +162,12 @@ void rmd_drc::position(hal::microdegrees p_position,
   // The speed limit counts whole degrees per second.
   constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
   auto const position = to_motor_steps<hal::i32, microdegrees_per_step>(
-    p_position.numerical_value_in(p_position.unit), m_gear_ratio);
+    p_position.numerical_value_in(p_position.unit), *this);
   // In 64 bits the input clamp keeps this far from the limits, so the
   // absolute value can't overflow.
   auto const max_speed =
     to_motor_steps<hal::i64, microdegrees_per_second_per_step>(
-      p_max_speed.numerical_value_in(p_max_speed.unit), m_gear_ratio);
+      p_max_speed.numerical_value_in(p_max_speed.unit), *this);
   auto const max_speed_bits = static_cast<hal::u16>(std::min<hal::i64>(
     std::abs(max_speed), std::numeric_limits<hal::u16>::max()));
   auto const position_bits = static_cast<hal::u32>(position);
@@ -241,6 +261,90 @@ void rmd_drc::wait_for_reply()
        frequency);
     (void)operation.block_for(hal::time_duration(nanoseconds));
   }
+}
+
+rmd_drc::velocity_servo::velocity_servo(
+  hal::ref<rmd_drc> p_drc,
+  hal::velocity_servo::settings const& p_settings)
+  : m_drc(p_drc)
+  , m_velocity(p_settings.velocity)
+{
+  driver_configure(p_settings);
+}
+
+void rmd_drc::velocity_servo::driver_enable(bool p_state)
+{
+  m_drc->system_control(p_state ? system::running : system::off);
+}
+
+void rmd_drc::velocity_servo::driver_position(
+  hal::microdegrees p_target_position)
+{
+  m_drc->position(p_target_position, m_velocity);
+}
+
+hal::basic_servo::position_range_t
+rmd_drc::velocity_servo::driver_position_range()
+{
+  // Positions are signed 32-bit, 0.01 degree steps at the motor shaft.
+  // Rounding toward the middle keeps both ends inside the protocol's range.
+  constexpr hal::i64 microdegrees_per_step = 10'000;
+  return {
+    .min = { to_output_units<hal::rounding::ceil, microdegrees_per_step>(
+               std::numeric_limits<hal::i32>::min(), *m_drc),
+             hal::microdegrees::unit },
+    .max = { to_output_units<hal::rounding::floor, microdegrees_per_step>(
+               std::numeric_limits<hal::i32>::max(), *m_drc),
+             hal::microdegrees::unit },
+  };
+}
+
+hal::microdegrees rmd_drc::velocity_servo::driver_position()
+{
+  constexpr hal::i64 microdegrees_per_step = 10'000;
+  m_drc->request(read::multi_turn_angle);
+  return { to_output_units<hal::rounding::round, microdegrees_per_step>(
+             m_drc->feedback().multi_turn_angle, *m_drc),
+           hal::microdegrees::unit };
+}
+
+bool rmd_drc::velocity_servo::driver_is_moving()
+{
+  m_drc->request(read::status_2);
+  return m_drc->feedback().speed != 0;
+}
+
+void rmd_drc::velocity_servo::driver_configure(
+  hal::velocity_servo::settings const& p_settings)
+{
+  auto const velocity = p_settings.velocity;
+  auto const max = driver_velocity_range().max;
+  if ((velocity > max) or (velocity < -max)) {
+    throw hal::operation_not_supported(this);
+  }
+  m_velocity = velocity;
+}
+
+hal::velocity_servo::status_t rmd_drc::velocity_servo::driver_status()
+{
+  // The motor reports whole degrees per second at the motor shaft.
+  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
+  m_drc->request(read::status_2);
+  return { .velocity = { to_output_units<hal::rounding::round,
+                                         microdegrees_per_second_per_step>(
+                           m_drc->feedback().speed, *m_drc),
+                         hal::microdegrees_per_second::unit } };
+}
+
+hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
+{
+  // The speed limit of a position move is an unsigned 16-bit dps value at
+  // the motor shaft. Rounding down keeps it inside that limit.
+  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
+  return { .max = { to_output_units<hal::rounding::floor,
+                                    microdegrees_per_second_per_step>(
+                      std::numeric_limits<hal::u16>::max(), *m_drc),
+                    hal::microdegrees_per_second::unit } };
 }
 
 void rmd_drc::callback(hal::can_message const& p_message) noexcept

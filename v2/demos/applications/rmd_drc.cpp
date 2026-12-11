@@ -62,6 +62,8 @@ void application()
                              resources::single_context_lock(),
                              { .id = 1, .gear_ratio = 6 });
   hal::write(*console, "[rmd_drc] motor 1 is running\n");
+  hal::actuator::rmd_drc::velocity_servo servo(drc,
+                                               { .velocity = 60 * deg / s });
 
   // Moves are relative to where the output shaft is at startup. The motor
   // reports its angle in 0.01 degree steps at the motor shaft.
@@ -87,6 +89,20 @@ void application()
         hal::sleep_for(1s);
         print_feedback(*console, drc);
       }
+    }
+
+    for (auto const offset : { 180, -180, 0 }) {
+      hal::print<64>(
+        *console, "[rmd_drc] servo to %d degrees from home\n", offset);
+      servo.position(home + (offset * deg));
+      while (servo.is_moving()) {
+        hal::sleep_for(100ms);
+      }
+      hal::print<64>(
+        *console,
+        "[rmd_drc] servo at %lld degrees from home\n",
+        static_cast<long long>(
+          hal::to_degrees(servo.position() - home).numerical_value_in(deg)));
     }
 
     hal::write(*console, "[rmd_drc] stop\n");

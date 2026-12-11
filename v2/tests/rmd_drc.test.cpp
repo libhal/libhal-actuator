@@ -79,7 +79,8 @@ private:
 };
 
 /// Records sent frames. While `echo` is set, the motor answers each frame at
-/// once with the reply its command byte gets.
+/// once with the reply its command byte gets, which `respond`, if set, can
+/// fill with data.
 class fake_transceiver final : public hal::can_transceiver
 {
 public:
@@ -90,6 +91,7 @@ public:
 
   std::vector<hal::can_message> sent;
   bool echo = true;
+  std::function<void(std::array<hal::byte, 8>&)> respond;
 
 private:
   hal::hertz driver_baud_rate() override
@@ -103,6 +105,9 @@ private:
       auto reply = p_message;
       if (reply.payload[0] == 0x9B) {
         reply.payload[0] = 0x9A;
+      }
+      if (respond) {
+        respond(reply.payload);
       }
       m_interrupt->deliver(reply);
     }
@@ -596,10 +601,178 @@ void rmd_drc_test()
     }));
   };
 }
+
+void velocity_servo_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+  using servo = rmd_drc::velocity_servo;
+
+  "velocity_servo moves at the configured speed"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    servo motor(drc, { .velocity = 60 * deg / s });
+
+    // Exercise
+    motor.position(180 * deg);
+    motor.configure({ .velocity = -120 * deg / s });
+    motor.position(-180 * deg);
+
+    // Verify
+    // 180 degrees * 6 * 100 = 108,000 = 0x1A5E0; 60 dps * 6 = 360 = 0x168
+    expect(that % 4 == b.transceiver.sent.size());
+    expect(bytes{ 0xA4, 0, 0x68, 0x01, 0xE0, 0xA5, 0x01, 0x00 } ==
+           bytes_of(b.transceiver.sent[2]));
+    // 120 dps * 6 = 720 = 0x2D0, the sign ignored
+    expect(bytes{ 0xA4, 0, 0xD0, 0x02, 0x20, 0x5A, 0xFE, 0xFF } ==
+           bytes_of(b.transceiver.sent[3]));
+  };
+
+  "velocity_servo ranges follow the protocol and the gear ratio"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    servo motor(drc, { .velocity = 60 * deg / s });
+
+    // Exercise
+    auto const velocity = motor.velocity_range();
+    auto const position = motor.position_range();
+
+    // Verify
+    using hal::microdegrees;
+    using hal::microdegrees_per_second;
+    // 65,535 dps / 6 = 10,922.5 dps, rounded down
+    expect(velocity.max == microdegrees_per_second{
+                             10'922'500'000, microdegrees_per_second::unit });
+    // 2^31 - 1 steps of 0.01 degrees / 6, rounded toward the middle
+    expect(position.max ==
+           microdegrees{ 3'579'139'411'666, microdegrees::unit });
+    expect(position.min ==
+           microdegrees{ -3'579'139'413'333, microdegrees::unit });
+  };
+
+  "velocity_servo rejects speeds above its range"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    servo motor(drc, { .velocity = 60 * deg / s });
+
+    // Exercise + Verify
+    // The range's max is 10,922.5 dps.
+    expect(throws<hal::operation_not_supported>([&motor]() {
+      motor.configure(
+        { .velocity = { 10'922'500'001, hal::microdegrees_per_second::unit } });
+    }));
+    expect(throws<hal::operation_not_supported>([&drc]() {
+      servo other(drc,
+                  { .velocity = { -10'922'500'001,
+                                  hal::microdegrees_per_second::unit } });
+    }));
+    expect(throws<hal::operation_not_supported>([&motor]() {
+      motor.configure({ .velocity = { std::numeric_limits<hal::i64>::min(),
+                                      hal::microdegrees_per_second::unit } });
+    }));
+    expect(nothrow([&motor]() {
+      motor.configure({ .velocity = { -10'922'500'000,
+                                      hal::microdegrees_per_second::unit } });
+    }));
+  };
+
+  "velocity_servo reads the output shaft's position"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    servo motor(drc, { .velocity = 60 * deg / s });
+    // -324,000 steps = -9 turns of the motor = -1.5 turns of the output
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x92, 0x60, 0x0E, 0xFB, 0xFF, 0xFF, 0xFF, 0xFF };
+    };
+
+    // Exercise
+    auto const position = motor.position();
+
+    // Verify
+    expect(that % 0x92 == b.transceiver.sent.back().payload[0]);
+    expect(-540 * deg == position);
+  };
+
+  "velocity_servo reads the output shaft's speed"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    servo motor(drc, { .velocity = 60 * deg / s });
+    // -360 dps at the motor = -60 dps at the output
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x9C, 30, 0, 0, 0x98, 0xFE, 0, 0 };
+    };
+
+    // Exercise
+    auto const status = motor.status();
+    auto const moving = motor.is_moving();
+
+    // Verify
+    expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+    expect(-60 * deg / s == status.velocity);
+    expect(moving);
+
+    // Setup
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x9C, 30, 0, 0, 0, 0, 0, 0 };
+    };
+
+    // Exercise + Verify
+    expect(not motor.is_moving());
+  };
+
+  "velocity_servo enable() turns the motor off and back on"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(drc, { .velocity = 60 * deg / s });
+
+    // Exercise
+    motor.enable(false);
+    motor.enable(true);
+
+    // Verify
+    expect(that % 4 == b.transceiver.sent.size());
+    expect(bytes{ 0x80, 0, 0, 0, 0, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[2]));
+    expect(bytes{ 0x88, 0, 0, 0, 0, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[3]));
+  };
+}
 }  // namespace
 
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
   rmd_drc_test();
+  velocity_servo_test();
 }
