@@ -299,6 +299,39 @@ public:
     hal::microdegrees_per_second m_velocity;
   };
 
+  /**
+   * @brief An RMD DRC motor as a `hal::motor`
+   *
+   * Power is a speed command: 100% spins the output shaft at the maximum
+   * speed given to the constructor, -100% spins it at that speed the other
+   * way, and 0% holds it still. `power()` returns once the command is sent,
+   * without waiting for its reply.
+   */
+  class motor final : public hal::motor
+  {
+  public:
+    /**
+     * @brief Control a motor by power
+     *
+     * @param p_drc - the motor. It must outlive this object.
+     * @param p_max_speed - speed of the output shaft at 100% power. Its sign
+     * is ignored.
+     */
+    motor(hal::ref<rmd_drc> p_drc [[clang::lifetimebound]],
+          hal::microdegrees_per_second p_max_speed);
+    motor(motor const&) = delete;
+    motor& operator=(motor const&) = delete;
+    motor(motor&&) = delete;
+    motor& operator=(motor&&) = delete;
+
+  private:
+    void driver_power(hal::spercent16 p_power) override;
+
+    hal::ref<rmd_drc> m_drc;
+    /// Speed at 100% power, in microdegrees per second, from 0 to 2^47
+    hal::i64 m_max_speed;
+  };
+
 private:
   /// Decode a reply from the motor. Runs in interrupt context.
   void callback(hal::can_message const& p_message) noexcept override;
