@@ -36,18 +36,16 @@ rc_servo::rc_servo(hal::pwm16_channel p_pwm, settings const& p_settings)
   : m_pwm(p_pwm)
   , m_low(p_settings.min_position.numerical_value_in(hal::microdegrees::unit))
   , m_high(p_settings.max_position.numerical_value_in(hal::microdegrees::unit))
-  , m_position(0)
   , m_microseconds_per_microdegree(0)
   , m_low_pulse(microseconds(p_settings.min_pulse))
-  , m_high_pulse(microseconds(p_settings.max_pulse))
+  , m_pulse(0)
   , m_shift(0)
 {
+  auto high_pulse = microseconds(p_settings.max_pulse);
   if (m_low > m_high) {
     std::swap(m_low, m_high);
-    std::swap(m_low_pulse, m_high_pulse);
+    std::swap(m_low_pulse, high_pulse);
   }
-  // Halving each end first keeps the sum from overflowing.
-  m_position = (m_low / 2) + (m_high / 2);
 
   // The one divide: the pulse span over the position span, rounded. Spans
   // wider than 32 bits are shifted down to 32 bits first, so the slope keeps
@@ -59,11 +57,16 @@ rc_servo::rc_servo(hal::pwm16_channel p_pwm, settings const& p_settings)
     m_shift = static_cast<hal::u8>(std::max(std::bit_width(span), 32) - 32);
     auto const shifted_span = span >> m_shift;
     auto const pulse_span = static_cast<hal::u64>(
-      (m_high_pulse > m_low_pulse) ? (m_high_pulse - m_low_pulse)
-                                   : (m_low_pulse - m_high_pulse));
+      (high_pulse > m_low_pulse) ? (high_pulse - m_low_pulse)
+                                 : (m_low_pulse - high_pulse));
+    auto const slope = static_cast<hal::i64>(
+      ((pulse_span << 32U) + (shifted_span / 2)) / shifted_span);
     m_microseconds_per_microdegree =
-      ((pulse_span << 32U) + (shifted_span / 2)) / shifted_span;
+      (high_pulse >= m_low_pulse) ? slope : -slope;
   }
+
+  // Halving each end first keeps the sum from overflowing.
+  m_pulse = pulse_at((m_low / 2) + (m_high / 2));
 }
 
 rc_servo::rc_servo(hal::pwm16_channel p_pwm)
@@ -82,8 +85,8 @@ void rc_servo::driver_enable(bool p_state)
 
 void rc_servo::driver_position(hal::microdegrees p_position)
 {
-  m_position = std::clamp(
-    p_position.numerical_value_in(hal::microdegrees::unit), m_low, m_high);
+  m_pulse = pulse_at(std::clamp(
+    p_position.numerical_value_in(hal::microdegrees::unit), m_low, m_high));
   send_pulse();
 }
 
@@ -93,23 +96,29 @@ rc_servo::position_range_t rc_servo::driver_position_range()
            .max = { m_high, hal::microdegrees::unit } };
 }
 
-void rc_servo::send_pulse() const
+hal::u32 rc_servo::pulse_at(hal::i64 p_position) const
 {
   // The offset is under 2^32 after the shift, so offset * slope is about the
-  // pulse span times 2^32, which fits in 64 bits. Adding half of 2^32 rounds
-  // to the nearest microsecond.
+  // pulse span times 2^32, which fits in 64 bits. The pulse itself, in 32.32
+  // fixed point, is never negative, so the signed change is added as unsigned
+  // and wraps to the right value. Adding half of 2^32 rounds to the nearest
+  // microsecond.
   constexpr hal::u64 half = hal::u64{ 1 } << 31U;
-  auto const offset =
-    (static_cast<hal::u64>(m_position) - static_cast<hal::u64>(m_low)) >>
-    m_shift;
-  auto const step = static_cast<hal::u32>(
-    ((offset * m_microseconds_per_microdegree) + half) >> 32U);
-  auto const pulse_us =
-    (m_high_pulse >= m_low_pulse) ? (m_low_pulse + step) : (m_low_pulse - step);
+  auto const offset = static_cast<hal::i64>(
+    (static_cast<hal::u64>(p_position) - static_cast<hal::u64>(m_low)) >>
+    m_shift);
+  auto const change =
+    static_cast<hal::u64>(offset * m_microseconds_per_microdegree);
+  auto const pulse = (hal::u64{ m_low_pulse } << 32U) + change + half;
+  return static_cast<hal::u32>(pulse >> 32U);
+}
+
+void rc_servo::send_pulse() const
+{
   auto const frequency_hz =
     m_pwm.frequency().numerical_value_in(mp_units::si::hertz);
   // The duty cycle is the pulse width over the period: pulse_us * frequency
   // over one million.
-  m_pwm.duty_cycle(hal::scale<u32>{ pulse_us * frequency_hz, 1'000'000 });
+  m_pwm.duty_cycle(hal::scale<u32>{ m_pulse * frequency_hz, 1'000'000 });
 }
 }  // namespace hal::actuator
