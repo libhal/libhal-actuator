@@ -28,8 +28,10 @@ libhal_add_library(actuator
     MODULES
         modules/hal.actuator.cppm
         modules/rc_servo.cppm
+        modules/rmd_drc.cppm
     SOURCES
         src/rc_servo.cpp
+        src/rmd_drc.cpp
 )
 
 target_link_libraries(actuator
@@ -43,6 +45,7 @@ libhal_install_library(actuator NAMESPACE libhal PACKAGE_NAME libhal-actuator)
 libhal_add_tests(actuator
     TEST_NAMES
         rc_servo
+        rmd_drc
     LINK_LIBRARIES
         libhal::libhal
         libhal::util

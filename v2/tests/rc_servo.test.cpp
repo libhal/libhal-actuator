@@ -172,6 +172,41 @@ void rc_servo_test()
     expect(that % duty_of(1500, 50) == *pwm.duty[0]);
   };
 
+  "position() rounds to the nearest microsecond"_test = []() {
+    // Setup
+    fake_pwm16 pwm;
+    rc_servo servo(pwm.channels()[0]);
+    constexpr auto mdeg = mp_units::si::milli<mp_units::angular::degree>;
+
+    // Exercise + Verify
+    // 30 degrees is 1333.3 us, 60 degrees is 1666.7 us.
+    servo.position(30 * deg);
+    expect(that % duty_of(1333, 50) == *pwm.duty[0]);
+    servo.position(60 * deg);
+    expect(that % duty_of(1667, 50) == *pwm.duty[0]);
+    // 1 millidegree past 0 is 0.011 us, which rounds to no change.
+    servo.position(1 * mdeg);
+    expect(that % duty_of(1000, 50) == *pwm.duty[0]);
+  };
+
+  "position() handles ranges as wide as the type"_test = []() {
+    // Setup
+    fake_pwm16 pwm;
+    constexpr auto lowest = std::numeric_limits<hal::i64>::min();
+    constexpr auto highest = std::numeric_limits<hal::i64>::max();
+    rc_servo servo(pwm.channels()[0],
+                   { .min_position = { lowest, hal::microdegrees::unit },
+                     .max_position = { highest, hal::microdegrees::unit } });
+
+    // Exercise + Verify
+    servo.position({ lowest, hal::microdegrees::unit });
+    expect(that % duty_of(1000, 50) == *pwm.duty[0]);
+    servo.position(0 * deg);
+    expect(that % duty_of(1500, 50) == *pwm.duty[0]);
+    servo.position({ highest, hal::microdegrees::unit });
+    expect(that % duty_of(2000, 50) == *pwm.duty[0]);
+  };
+
   "position_range() returns the settings' range, low to high"_test = []() {
     // Setup
     fake_pwm16 pwm;

@@ -21,11 +21,16 @@ export namespace resources {
 // storage. static_ref proves that at compile time: a non-static object won't
 // convert to it.
 hal::static_ref<hal::steady_clock> clock();
+/// The lock to pass drivers that only one context uses
+hal::static_ref<hal::basic_lock> single_context_lock();
 hal::static_ref<hal::output_pin> status_led();
 hal::static_ref<hal::serial> console();
 hal::static_ref<hal::pwm16> pwm();
 /// The output an RC servo's signal wire is on, from `pwm()`
 hal::pwm16_channel servo_pwm();
+hal::static_ref<hal::can_transceiver> can_transceiver();
+hal::static_ref<hal::can_interrupt> can_interrupt();
+hal::static_ref<hal::can_mask_filter> can_mask_filter();
 }  // namespace resources
 
 // The platform file implements initialize_platform(), and each application

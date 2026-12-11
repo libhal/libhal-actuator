@@ -1,0 +1,96 @@
+// Copyright 2026 Khalil Estell and the libhal contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+module actuator_demos;
+
+import std;
+
+import hal;
+import hal.util;
+import hal.actuator;
+
+namespace {
+void print_feedback(hal::serial& p_console, hal::actuator::rmd_drc& p_drc)
+{
+  using read = hal::actuator::rmd_drc::read;
+  p_drc.request(read::status_1);
+  p_drc.request(read::status_2);
+  p_drc.request(read::multi_turn_angle);
+  auto const feedback = p_drc.feedback();
+
+  hal::print<256>(p_console,
+                  "[rmd_drc] replies=%lu angle=%lld (0.01 deg) speed=%d dps "
+                  "current=%d encoder=%u volts=%u (0.1 V) temp=%d C "
+                  "low_voltage=%d over_temperature=%d\n",
+                  static_cast<unsigned long>(feedback.replies),
+                  static_cast<long long>(feedback.multi_turn_angle),
+                  feedback.speed,
+                  feedback.torque_current,
+                  feedback.encoder,
+                  feedback.volts,
+                  feedback.temperature,
+                  feedback.low_voltage(),
+                  feedback.over_temperature());
+}
+}  // namespace
+
+void application()
+{
+  using namespace std::chrono_literals;
+  using namespace mp_units::angular::unit_symbols;
+  using mp_units::si::unit_symbols::s;
+  using read = hal::actuator::rmd_drc::read;
+
+  auto console = resources::console();
+  hal::write(*console, "[rmd_drc] Application Starting...\n");
+
+  hal::actuator::rmd_drc drc(resources::can_transceiver(),
+                             resources::can_interrupt(),
+                             *resources::can_mask_filter(),
+                             resources::clock(),
+                             resources::single_context_lock(),
+                             { .id = 1, .gear_ratio = 6 });
+  hal::write(*console, "[rmd_drc] motor 1 is running\n");
+
+  // Moves are relative to where the output shaft is at startup. The motor
+  // reports its angle in 0.01 degree steps at the motor shaft.
+  drc.request(read::multi_turn_angle);
+  hal::microdegrees const home{ (drc.feedback().multi_turn_angle * 10'000) /
+                                  drc.gear_ratio(),
+                                hal::microdegrees::unit };
+  auto const max_speed = 90 * deg / s;
+
+  while (true) {
+    for (auto const offset : { 90, 180, -90, 0 }) {
+      hal::print<64>(
+        *console, "[rmd_drc] move to %d degrees from home\n", offset);
+      drc.position(home + (offset * deg), max_speed);
+      hal::sleep_for(3s);
+      print_feedback(*console, drc);
+    }
+
+    for (auto const speed : { 60, -60 }) {
+      hal::print<64>(*console, "[rmd_drc] spin at %d degrees/s\n", speed);
+      drc.velocity(speed * deg / s);
+      for (int i = 0; i < 3; i++) {
+        hal::sleep_for(1s);
+        print_feedback(*console, drc);
+      }
+    }
+
+    hal::write(*console, "[rmd_drc] stop\n");
+    drc.velocity(0 * deg / s);
+    hal::sleep_for(1s);
+  }
+}
