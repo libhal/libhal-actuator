@@ -683,7 +683,7 @@ void velocity_servo_test()
     expect(position.min == microdegrees{ min_position, microdegrees::unit });
   };
 
-  "velocity_servo rejects speeds above its range"_test = []() {
+  "velocity_servo saturates speeds above its range"_test = []() {
     // Setup
     bench b;
     rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
@@ -691,25 +691,27 @@ void velocity_servo_test()
     // The range's max: the largest speed limit, 65,535 dps
     constexpr hal::i64 max_speed =
       hal::i64{ std::numeric_limits<hal::u16>::max() } * 1'000'000;
+    servo fast(
+      mc_x,
+      { .velocity = { -(max_speed + 1), hal::microdegrees_per_second::unit } });
 
-    // Exercise + Verify
-    expect(throws<hal::operation_not_supported>([&motor]() {
-      motor.configure(
-        { .velocity = { max_speed + 1, hal::microdegrees_per_second::unit } });
-    }));
-    expect(throws<hal::operation_not_supported>([&mc_x]() {
-      servo other(mc_x,
-                  { .velocity = { -(max_speed + 1),
-                                  hal::microdegrees_per_second::unit } });
-    }));
-    expect(throws<hal::operation_not_supported>([&motor]() {
-      motor.configure({ .velocity = { std::numeric_limits<hal::i64>::min(),
-                                      hal::microdegrees_per_second::unit } });
-    }));
-    expect(nothrow([&motor]() {
-      motor.configure(
-        { .velocity = { -max_speed, hal::microdegrees_per_second::unit } });
-    }));
+    // Exercise
+    motor.configure(
+      { .velocity = { max_speed + 1, hal::microdegrees_per_second::unit } });
+    motor.position(0 * deg);
+    auto const above = bytes_of(b.transceiver.sent.back());
+    motor.configure({ .velocity = { std::numeric_limits<hal::i64>::min(),
+                                    hal::microdegrees_per_second::unit } });
+    motor.position(0 * deg);
+    auto const lowest = bytes_of(b.transceiver.sent.back());
+    fast.position(0 * deg);
+    auto const constructed = bytes_of(b.transceiver.sent.back());
+
+    // Verify
+    // Every one carries the largest speed limit, 0xFFFF
+    expect(bytes{ 0xA4, 0, 0xFF, 0xFF, 0, 0, 0, 0 } == above);
+    expect(bytes{ 0xA4, 0, 0xFF, 0xFF, 0, 0, 0, 0 } == lowest);
+    expect(bytes{ 0xA4, 0, 0xFF, 0xFF, 0, 0, 0, 0 } == constructed);
   };
 
   "velocity_servo reads the position"_test = []() {

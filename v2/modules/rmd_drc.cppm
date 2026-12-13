@@ -314,8 +314,7 @@ public:
      * @param p_drc - the motor. It must outlive the servo.
      * @param p_settings - the speed of position moves, at the output shaft.
      * Its sign is ignored.
-     * @throws hal::operation_not_supported - if the speed is above
-     * `velocity_range().max`
+     * Speeds above `velocity_range().max` saturate at it.
      */
     velocity_servo(hal::ref<rmd_drc> p_drc [[clang::lifetimebound]],
                    hal::velocity_servo::settings const& p_settings);
