@@ -28,20 +28,28 @@ void print_feedback(hal::serial& p_console, hal::actuator::rmd_drc& p_drc)
   p_drc.request(read::status_2);
   p_drc.request(read::multi_turn_angle);
   auto const feedback = p_drc.feedback();
+  auto const degrees = hal::to_degrees(feedback.multi_turn_angle());
+  auto const degrees_per_second = hal::to_degrees_per_second(feedback.speed());
+  auto const milliamperes = hal::to_milliamperes(feedback.torque_current());
+  auto const millivolts = hal::to_millivolts(feedback.voltage());
+  auto const celsius = hal::to_celsius(feedback.temperature())
+                         .quantity_from(mp_units::si::ice_point)
+                         .numerical_value_in(mp_units::si::degree_Celsius);
 
-  hal::print<256>(p_console,
-                  "[rmd_drc] replies=%lu angle=%lld (0.01 deg) speed=%d dps "
-                  "current=%d encoder=%u volts=%u (0.1 V) temp=%d C "
-                  "low_voltage=%d over_temperature=%d\n",
-                  static_cast<unsigned long>(feedback.replies),
-                  static_cast<long long>(feedback.multi_turn_angle),
-                  feedback.speed,
-                  feedback.torque_current,
-                  feedback.encoder,
-                  feedback.volts,
-                  feedback.temperature,
-                  feedback.low_voltage(),
-                  feedback.over_temperature());
+  hal::print<256>(
+    p_console,
+    "[rmd_drc] replies=%lu angle=%lld deg speed=%lld dps current=%lld mA "
+    "voltage=%lld mV temperature=%lld C low_voltage=%d "
+    "over_temperature=%d\n",
+    static_cast<unsigned long>(feedback.replies),
+    static_cast<long long>(degrees.numerical_value_in(degrees.unit)),
+    static_cast<long long>(
+      degrees_per_second.numerical_value_in(degrees_per_second.unit)),
+    static_cast<long long>(milliamperes.numerical_value_in(milliamperes.unit)),
+    static_cast<long long>(millivolts.numerical_value_in(millivolts.unit)),
+    static_cast<long long>(celsius),
+    feedback.low_voltage(),
+    feedback.over_temperature());
 }
 }  // namespace
 
@@ -67,12 +75,9 @@ void application()
   hal::actuator::rmd_drc::velocity_servo servo(drc,
                                                { .velocity = 60 * deg / s });
 
-  // Moves are relative to where the output shaft is at startup. The motor
-  // reports its angle in 0.01 degree steps at the motor shaft.
+  // Moves are relative to where the output shaft is at startup.
   drc.request(read::multi_turn_angle);
-  hal::microdegrees const home{ (drc.feedback().multi_turn_angle * 10'000) /
-                                  drc.gear_ratio(),
-                                hal::microdegrees::unit };
+  hal::microdegrees const home = drc.feedback().multi_turn_angle();
   auto const max_speed = 90 * deg / s;
 
   while (true) {
