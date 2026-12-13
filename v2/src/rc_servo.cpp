@@ -47,20 +47,21 @@ rc_servo::rc_servo(hal::pwm16_channel p_pwm, settings const& p_settings)
     std::swap(m_low_pulse, high_pulse);
   }
 
-  // The one divide: the pulse span over the position span, rounded. Spans
-  // wider than 32 bits are shifted down to 32 bits first, so the slope keeps
-  // 32 bits of precision. The pulse span fits in 16 bits, so shifting it up
-  // 32 bits can't overflow.
-  auto const span =
+  // The one divide: the pulse range over the position range, rounded. A
+  // position range wider than 32 bits is shifted down to 32 bits first, so the
+  // slope keeps 32 bits of precision. The pulse range fits in 16 bits, so
+  // shifting it up 32 bits can't overflow.
+  auto const position_range =
     static_cast<hal::u64>(m_high) - static_cast<hal::u64>(m_low);
-  if (span != 0) {
-    m_shift = static_cast<hal::u8>(std::max(std::bit_width(span), 32) - 32);
-    auto const shifted_span = span >> m_shift;
-    auto const pulse_span = static_cast<hal::u64>(
+  if (position_range != 0) {
+    m_shift =
+      static_cast<hal::u8>(std::max(std::bit_width(position_range), 32) - 32);
+    auto const shifted_range = position_range >> m_shift;
+    auto const pulse_range = static_cast<hal::u64>(
       (high_pulse > m_low_pulse) ? (high_pulse - m_low_pulse)
                                  : (m_low_pulse - high_pulse));
     auto const slope = static_cast<hal::i64>(
-      ((pulse_span << 32U) + (shifted_span / 2)) / shifted_span);
+      ((pulse_range << 32U) + (shifted_range / 2)) / shifted_range);
     m_microseconds_per_microdegree =
       (high_pulse >= m_low_pulse) ? slope : -slope;
   }
@@ -99,7 +100,7 @@ rc_servo::position_range_t rc_servo::driver_position_range()
 hal::u32 rc_servo::pulse_at(hal::i64 p_position) const
 {
   // The offset is under 2^32 after the shift, so offset * slope is about the
-  // pulse span times 2^32, which fits in 64 bits. The pulse itself, in 32.32
+  // pulse range times 2^32, which fits in 64 bits. The pulse itself, in 32.32
   // fixed point, is never negative, so the signed change is added as unsigned
   // and wraps to the right value. Adding half of 2^32 rounds to the nearest
   // microsecond.

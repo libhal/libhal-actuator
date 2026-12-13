@@ -484,7 +484,8 @@ void rmd_drc_test()
     expect(that % 30 == feedback.temperature);
     expect(that % -100 == feedback.torque_current);
     expect(that % -720 == feedback.speed);
-    expect(that % 16'383 == feedback.encoder);
+    // The largest 14-bit value
+    expect(that % ((1U << 14U) - 1U) == feedback.encoder);
   };
 
   "request() decodes status 1 and its error flags"_test = []() {
@@ -546,7 +547,8 @@ void rmd_drc_test()
     drc.request(rmd_drc::read::multi_turn_angle);
 
     // Verify
-    expect(that % 0x7F'FFFF'FFFF'FFFF == drc.feedback().multi_turn_angle);
+    expect(that % static_cast<hal::i64>((hal::u64{ 1 } << 55U) - 1U) ==
+           drc.feedback().multi_turn_angle);
   };
 
   "clearing the error flags ends on the status 1 reply"_test = []() {
