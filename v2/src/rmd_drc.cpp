@@ -488,6 +488,74 @@ bool rmd_drc::feedback_t::over_temperature() const
   return (error_state() & 0b0000'1000U) != 0;
 }
 
+rmd_drc::rotation_sensor::rotation_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::i64 rmd_drc::rotation_sensor::driver_read()
+{
+  m_drc->request(read::multi_turn_angle);
+  return m_drc->feedback().raw_multi_turn_angle();
+}
+
+hal::rotation_scale rmd_drc::rotation_sensor::driver_scale()
+{
+  // A turn of the motor shaft is 36,000 angle steps. The gear ratio is at
+  // least 1 and under 2^16, so the product fits in 32 bits.
+  constexpr hal::microdegrees turn = 1 * mp_units::angular::revolution;
+  constexpr auto steps_per_revolution =
+    static_cast<hal::u32>(turn.numerical_value_in(turn.unit) /
+                          angle_step.numerical_value_in(angle_step.unit));
+  return { .counts = steps_per_revolution * m_drc->gear_ratio(),
+           .revolutions = 1 };
+}
+
+rmd_drc::temperature_sensor::temperature_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::nanokelvin rmd_drc::temperature_sensor::driver_read()
+{
+  m_drc->request(read::status_1);
+  return m_drc->feedback().temperature();
+}
+
+rmd_drc::angular_velocity_sensor::angular_velocity_sensor(
+  hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::microdegrees_per_second rmd_drc::angular_velocity_sensor::driver_read()
+{
+  m_drc->request(read::status_2);
+  return m_drc->feedback().speed();
+}
+
+rmd_drc::current_sensor::current_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::microamperes rmd_drc::current_sensor::driver_read()
+{
+  m_drc->request(read::status_2);
+  return m_drc->feedback().torque_current();
+}
+
+rmd_drc::volt_sensor::volt_sensor(hal::ref<rmd_drc> p_drc)
+  : m_drc(p_drc)
+{
+}
+
+hal::microvolts rmd_drc::volt_sensor::driver_read()
+{
+  m_drc->request(read::status_1);
+  return m_drc->feedback().voltage();
+}
+
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or
