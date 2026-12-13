@@ -367,8 +367,8 @@ rmd_drc::motor::motor(hal::ref<rmd_drc> p_drc,
 
 void rmd_drc::motor::driver_power(hal::spercent16 p_power)
 {
-  auto const speed = hal::divide<hal::rounding::round, hal::i64>(
-    { .num = m_max_speed * p_power.value(), .den = hal::spercent16::full });
+  auto const speed = hal::divide<hal::rounding::round, hal::spercent16::full>(
+    m_max_speed * p_power.value());
   m_drc->velocity({ speed, hal::microdegrees_per_second::unit });
 }
 
