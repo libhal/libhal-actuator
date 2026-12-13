@@ -855,6 +855,127 @@ void motor_test()
            speed_of(b.transceiver.sent[2]));
   };
 }
+
+void rotation_sensor_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  "rotation_sensor reads the multi-turn angle"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::rotation_sensor sensor(mc_x);
+    // -54,000 steps = -1.5 turns
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x92, 0, 0, 0, 0x10, 0x2D, 0xFF, 0xFF };
+    };
+
+    // Exercise
+    auto const count = sensor.read();
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 0x92 == b.transceiver.sent.back().payload[0]);
+    expect(that % -54'000 == count);
+    expect(that % 36'000U == scale.counts);
+    expect(that % 1U == scale.revolutions);
+    expect(that % -1.5f ==
+           hal::to_revolutions(count, scale).numerical_value_in(rev));
+  };
+
+  "rotation_sensor scale doesn't talk to the motor"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::rotation_sensor sensor(mc_x);
+    auto const sent = b.transceiver.sent.size();
+
+    // Exercise
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 36'000U == scale.counts);
+    expect(that % sent == b.transceiver.sent.size());
+  };
+}
+
+void sensors_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  // Status 1: 40 C, brake engaged, 24.3 V (243 = 0xF3), no errors
+  constexpr bytes status_1{ 0x9A, 40, 0, 0, 0xF3, 0x00, 0, 0 };
+  // Status 2: -5 C, -1.5 A (-150 = 0xFF6A), -720 dps (0xFD30), angle 0
+  constexpr bytes status_2{ 0x9C, 0xFB, 0x6A, 0xFF, 0x30, 0xFD, 0, 0 };
+
+  "temperature_sensor reads status 1 in nanokelvin"_test = [&status_1]() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::temperature_sensor sensor(mc_x);
+    b.transceiver.respond = [&status_1](bytes& p_reply) { p_reply = status_1; };
+
+    // Exercise
+    auto const temperature = sensor.read();
+
+    // Verify
+    expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
+    expect(that % 313'150'000'000 ==
+           temperature.numerical_value_in(temperature.unit));
+  };
+
+  "volt_sensor reads status 1 in microvolts"_test = [&status_1]() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::volt_sensor sensor(mc_x);
+    b.transceiver.respond = [&status_1](bytes& p_reply) { p_reply = status_1; };
+
+    // Exercise
+    auto const voltage = sensor.read();
+
+    // Verify
+    expect(that % 0x9A == b.transceiver.sent.back().payload[0]);
+    // 243 steps of 0.1 V
+    expect(that % 24'300'000 == voltage.numerical_value_in(voltage.unit));
+  };
+
+  "current_sensor reads status 2 in microamperes"_test = [&status_2]() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::current_sensor sensor(mc_x);
+    b.transceiver.respond = [&status_2](bytes& p_reply) { p_reply = status_2; };
+
+    // Exercise
+    auto const current = sensor.read();
+
+    // Verify
+    // -150 steps of 0.01 A
+    expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+    expect(that % -1'500'000 == current.numerical_value_in(current.unit));
+  };
+
+  "angular_velocity_sensor reads status 2 in microdegrees per second"_test =
+    [&status_2]() {
+      // Setup
+      bench b;
+      rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+      rmd_mc_x::angular_velocity_sensor sensor(mc_x);
+      b.transceiver.respond = [&status_2](bytes& p_reply) {
+        p_reply = status_2;
+      };
+
+      // Exercise
+      auto const speed = sensor.read();
+
+      // Verify
+      expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+      expect(that % -720'000'000 == speed.numerical_value_in(speed.unit));
+    };
+}
 }  // namespace
 
 int main()
@@ -863,4 +984,6 @@ int main()
   rmd_mc_x_test();
   velocity_servo_test();
   motor_test();
+  rotation_sensor_test();
+  sensors_test();
 }

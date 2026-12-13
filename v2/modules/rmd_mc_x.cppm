@@ -375,6 +375,149 @@ public:
     hal::i64 m_max_speed;
   };
 
+  /**
+   * @brief An RMD MC-X motor's multi-turn angle as a `hal::rotation_sensor`
+   *
+   * An infinite, absolute sensor. `read()` returns the output shaft's angle
+   * since the motor's zero position, in its 0.01 degree steps, so 36,000
+   * counts make one turn.
+   *
+   * `read()` requests the angle from the motor and waits for the reply.
+   */
+  class rotation_sensor final : public hal::rotation_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's angle
+     *
+     * @param p_mc_x - the motor. It must outlive this object.
+     */
+    explicit rotation_sensor(hal::ref<rmd_mc_x> p_mc_x
+                             [[clang::lifetimebound]]);
+    rotation_sensor(rotation_sensor const&) = delete;
+    rotation_sensor& operator=(rotation_sensor const&) = delete;
+    rotation_sensor(rotation_sensor&&) = delete;
+    rotation_sensor& operator=(rotation_sensor&&) = delete;
+
+  private:
+    hal::i64 driver_read() override;
+    hal::rotation_scale driver_scale() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+  };
+
+  /**
+   * @brief An RMD MC-X motor's temperature as a `hal::temperature_sensor`
+   *
+   * The motor reports whole degrees Celsius.
+   *
+   * `read()` requests status 1 from the motor and waits for the reply.
+   */
+  class temperature_sensor final : public hal::temperature_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_mc_x - the motor. It must outlive this object.
+     */
+    explicit temperature_sensor(hal::ref<rmd_mc_x> p_mc_x
+                                [[clang::lifetimebound]]);
+    temperature_sensor(temperature_sensor const&) = delete;
+    temperature_sensor& operator=(temperature_sensor const&) = delete;
+    temperature_sensor(temperature_sensor&&) = delete;
+    temperature_sensor& operator=(temperature_sensor&&) = delete;
+
+  private:
+    hal::nanokelvin driver_read() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+  };
+
+  /**
+   * @brief An RMD MC-X motor's speed as a `hal::angular_velocity_sensor`
+   *
+   * The motor reports the output shaft's speed in whole degrees per second.
+   * Positive is clockwise.
+   *
+   * `read()` requests status 2 from the motor and waits for the reply.
+   */
+  class angular_velocity_sensor final : public hal::angular_velocity_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_mc_x - the motor. It must outlive this object.
+     */
+    explicit angular_velocity_sensor(hal::ref<rmd_mc_x> p_mc_x
+                                     [[clang::lifetimebound]]);
+    angular_velocity_sensor(angular_velocity_sensor const&) = delete;
+    angular_velocity_sensor& operator=(angular_velocity_sensor const&) = delete;
+    angular_velocity_sensor(angular_velocity_sensor&&) = delete;
+    angular_velocity_sensor& operator=(angular_velocity_sensor&&) = delete;
+
+  private:
+    hal::microdegrees_per_second driver_read() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+  };
+
+  /**
+   * @brief An RMD MC-X motor's torque current as a `hal::current_sensor`
+   *
+   * The motor reports it in 0.01 A steps, which are exactly 10,000 µA. The
+   * sign follows the direction of the torque.
+   *
+   * `read()` requests status 2 from the motor and waits for the reply.
+   */
+  class current_sensor final : public hal::current_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_mc_x - the motor. It must outlive this object.
+     */
+    explicit current_sensor(hal::ref<rmd_mc_x> p_mc_x [[clang::lifetimebound]]);
+    current_sensor(current_sensor const&) = delete;
+    current_sensor& operator=(current_sensor const&) = delete;
+    current_sensor(current_sensor&&) = delete;
+    current_sensor& operator=(current_sensor&&) = delete;
+
+  private:
+    hal::microamperes driver_read() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+  };
+
+  /**
+   * @brief An RMD MC-X motor's supply voltage as a `hal::volt_sensor`
+   *
+   * The motor reports it in 0.1 V steps, which are exactly 100,000 µV.
+   *
+   * `read()` requests status 1 from the motor and waits for the reply.
+   */
+  class volt_sensor final : public hal::volt_sensor
+  {
+  public:
+    /**
+     * @brief Read a motor's sensor
+     *
+     * @param p_mc_x - the motor. It must outlive this object.
+     */
+    explicit volt_sensor(hal::ref<rmd_mc_x> p_mc_x [[clang::lifetimebound]]);
+    volt_sensor(volt_sensor const&) = delete;
+    volt_sensor& operator=(volt_sensor const&) = delete;
+    volt_sensor(volt_sensor&&) = delete;
+    volt_sensor& operator=(volt_sensor&&) = delete;
+
+  private:
+    hal::microvolts driver_read() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+  };
+
 private:
   /// Decode a reply from the motor. Runs in interrupt context.
   void callback(hal::can_message const& p_message) noexcept override;
