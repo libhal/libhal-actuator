@@ -282,6 +282,72 @@ void rmd_mc_x::motor::driver_power(hal::spercent16 p_power)
   m_mc_x->velocity({ speed, hal::microdegrees_per_second::unit });
 }
 
+rmd_mc_x::rotation_sensor::rotation_sensor(hal::ref<rmd_mc_x> p_mc_x)
+  : m_mc_x(p_mc_x)
+{
+}
+
+hal::i64 rmd_mc_x::rotation_sensor::driver_read()
+{
+  m_mc_x->request(read::multi_turn_angle);
+  return m_mc_x->feedback().raw_multi_turn_angle();
+}
+
+hal::rotation_scale rmd_mc_x::rotation_sensor::driver_scale()
+{
+  // A turn of the output shaft is 36,000 angle steps.
+  constexpr hal::microdegrees turn = 1 * mp_units::angular::revolution;
+  constexpr auto steps_per_revolution =
+    static_cast<hal::u32>(turn.numerical_value_in(turn.unit) /
+                          angle_step.numerical_value_in(angle_step.unit));
+  return { .counts = steps_per_revolution, .revolutions = 1 };
+}
+
+rmd_mc_x::temperature_sensor::temperature_sensor(hal::ref<rmd_mc_x> p_mc_x)
+  : m_mc_x(p_mc_x)
+{
+}
+
+hal::nanokelvin rmd_mc_x::temperature_sensor::driver_read()
+{
+  m_mc_x->request(read::status_1);
+  return m_mc_x->feedback().temperature();
+}
+
+rmd_mc_x::angular_velocity_sensor::angular_velocity_sensor(
+  hal::ref<rmd_mc_x> p_mc_x)
+  : m_mc_x(p_mc_x)
+{
+}
+
+hal::microdegrees_per_second rmd_mc_x::angular_velocity_sensor::driver_read()
+{
+  m_mc_x->request(read::status_2);
+  return m_mc_x->feedback().speed();
+}
+
+rmd_mc_x::current_sensor::current_sensor(hal::ref<rmd_mc_x> p_mc_x)
+  : m_mc_x(p_mc_x)
+{
+}
+
+hal::microamperes rmd_mc_x::current_sensor::driver_read()
+{
+  m_mc_x->request(read::status_2);
+  return m_mc_x->feedback().torque_current();
+}
+
+rmd_mc_x::volt_sensor::volt_sensor(hal::ref<rmd_mc_x> p_mc_x)
+  : m_mc_x(p_mc_x)
+{
+}
+
+hal::microvolts rmd_mc_x::volt_sensor::driver_read()
+{
+  m_mc_x->request(read::status_1);
+  return m_mc_x->feedback().voltage();
+}
+
 void rmd_mc_x::send(std::array<hal::byte, 8> const& p_payload)
 {
   wait_for_reply();

@@ -73,6 +73,12 @@ void application()
   hal::actuator::rmd_mc_x::velocity_servo servo(mc_x,
                                                 { .velocity = 60 * deg / s });
   hal::actuator::rmd_mc_x::motor motor(mc_x, 60 * deg / s);
+  hal::actuator::rmd_mc_x::rotation_sensor rotation(mc_x);
+  auto const scale = rotation.scale();
+  hal::actuator::rmd_mc_x::temperature_sensor temperature(mc_x);
+  hal::actuator::rmd_mc_x::angular_velocity_sensor speed(mc_x);
+  hal::actuator::rmd_mc_x::current_sensor current(mc_x);
+  hal::actuator::rmd_mc_x::volt_sensor voltage(mc_x);
 
   // Moves are relative to where the output shaft is at startup.
   mc_x.request(read::multi_turn_angle);
@@ -117,6 +123,31 @@ void application()
       hal::sleep_for(2s);
       print_feedback(*console, mc_x);
     }
+
+    // Hundredths of a turn of the output shaft, rounded
+    auto const count = rotation.read();
+    auto const hundredths = hal::divide<hal::rounding::round, hal::i64>(
+      { .num = count * 100 * scale.revolutions, .den = scale.counts });
+    hal::print<96>(*console,
+                   "[rmd_mc_x] rotation %lld counts = %lld/100 turn\n",
+                   static_cast<long long>(count),
+                   static_cast<long long>(hundredths));
+
+    auto const celsius = hal::to_celsius(temperature.read())
+                           .quantity_from(mp_units::si::ice_point)
+                           .numerical_value_in(mp_units::si::degree_Celsius);
+    auto const degrees_per_second = hal::to_degrees_per_second(speed.read());
+    auto const milliamperes = hal::to_milliamperes(current.read());
+    auto const millivolts = hal::to_millivolts(voltage.read());
+    hal::print<128>(
+      *console,
+      "[rmd_mc_x] sensors: %lld C, %lld dps, %lld mA, %lld mV\n",
+      static_cast<long long>(celsius),
+      static_cast<long long>(
+        degrees_per_second.numerical_value_in(degrees_per_second.unit)),
+      static_cast<long long>(
+        milliamperes.numerical_value_in(milliamperes.unit)),
+      static_cast<long long>(millivolts.numerical_value_in(millivolts.unit)));
 
     hal::write(*console, "[rmd_mc_x] stop\n");
     mc_x.system_control(hal::actuator::rmd_mc_x::system::stop);
