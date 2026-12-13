@@ -774,6 +774,87 @@ void velocity_servo_test()
            bytes_of(b.transceiver.sent[1]));
   };
 }
+
+void motor_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  // The speed command's 0.01 dps value, from bytes 4 to 7
+  auto const speed_of = [](hal::can_message const& p_message) {
+    auto const& data = p_message.payload;
+    return static_cast<hal::i32>(
+      hal::u32{ data[4] } | (hal::u32{ data[5] } << 8U) |
+      (hal::u32{ data[6] } << 16U) | (hal::u32{ data[7] } << 24U));
+  };
+
+  "motor power is a speed command scaled by the max speed"_test =
+    [&speed_of]() {
+      // Setup
+      bench b;
+      rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+      rmd_mc_x::motor motor(mc_x, 60 * deg / s);
+
+      // Exercise
+      motor.power(1.0f);
+      motor.power(-0.5f);
+      motor.power(0.0f);
+
+      // Verify
+      // 60 dps * 100 steps per dps = 6,000 = 0x1770
+      expect(that % 4 == b.transceiver.sent.size());
+      expect(bytes{ 0xA2, 0, 0, 0, 0x70, 0x17, 0x00, 0x00 } ==
+             bytes_of(b.transceiver.sent[1]));
+      // -0.5 is -16,384 / 32,767, a hair past half: -3,000.09 steps
+      expect(that % -3'000 == speed_of(b.transceiver.sent[2]));
+      expect(that % 0 == speed_of(b.transceiver.sent[3]));
+    };
+
+  "motor treats the most negative power as -100%"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::motor motor(mc_x, 60 * deg / s);
+
+    // Exercise
+    motor.power(hal::spercent16(std::numeric_limits<hal::i16>::min()));
+
+    // Verify
+    expect(that % -6'000 == speed_of(b.transceiver.sent.back()));
+  };
+
+  "motor ignores the max speed's sign"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::motor motor(mc_x, -60 * deg / s);
+
+    // Exercise
+    motor.power(1.0f);
+
+    // Verify
+    expect(that % 6'000 == speed_of(b.transceiver.sent.back()));
+  };
+
+  "motor saturates at the protocol's limits"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_mc_x::motor motor(mc_x,
+                          { std::numeric_limits<hal::i64>::min(),
+                            hal::microdegrees_per_second::unit });
+
+    // Exercise
+    motor.power(1.0f);
+    motor.power(-1.0f);
+
+    // Verify
+    expect(that % std::numeric_limits<hal::i32>::max() ==
+           speed_of(b.transceiver.sent[1]));
+    expect(that % std::numeric_limits<hal::i32>::min() ==
+           speed_of(b.transceiver.sent[2]));
+  };
+}
 }  // namespace
 
 int main()
@@ -781,4 +862,5 @@ int main()
   hal::set_waiter_provider(provide_waiter);
   rmd_mc_x_test();
   velocity_servo_test();
+  motor_test();
 }
