@@ -297,6 +297,51 @@ public:
    */
   [[nodiscard]] feedback_t feedback() const;
 
+  /**
+   * @brief An RMD MC-X motor as a `hal::velocity_servo`
+   *
+   * `position()` moves the output shaft to a position at the speed set by
+   * `configure()`.
+   *
+   * The position and speed getters each request fresh data from the motor and
+   * wait for the reply.
+   *
+   * `enable(false)` turns the motor off. The motor runs again on the next
+   * `position()`, so `enable(true)` sends nothing.
+   */
+  class velocity_servo final : public hal::velocity_servo
+  {
+  public:
+    /**
+     * @brief Control a motor as a servo
+     *
+     * @param p_mc_x - the motor. It must outlive the servo.
+     * @param p_settings - the speed of position moves. Its sign is ignored.
+     * @throws hal::operation_not_supported - if the speed is above
+     * `velocity_range().max`
+     */
+    velocity_servo(hal::ref<rmd_mc_x> p_mc_x [[clang::lifetimebound]],
+                   hal::velocity_servo::settings const& p_settings);
+    velocity_servo(velocity_servo const&) = delete;
+    velocity_servo& operator=(velocity_servo const&) = delete;
+    velocity_servo(velocity_servo&&) = delete;
+    velocity_servo& operator=(velocity_servo&&) = delete;
+
+  private:
+    void driver_enable(bool p_state) override;
+    void driver_position(hal::microdegrees p_target_position) override;
+    position_range_t driver_position_range() override;
+    hal::microdegrees driver_position() override;
+    bool driver_is_moving() override;
+    void driver_configure(
+      hal::velocity_servo::settings const& p_settings) override;
+    status_t driver_status() override;
+    range_t driver_velocity_range() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+    hal::microdegrees_per_second m_velocity;
+  };
+
 private:
   /// Decode a reply from the motor. Runs in interrupt context.
   void callback(hal::can_message const& p_message) noexcept override;

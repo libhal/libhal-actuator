@@ -184,6 +184,77 @@ rmd_mc_x::feedback_t rmd_mc_x::feedback() const
   }
 }
 
+rmd_mc_x::velocity_servo::velocity_servo(
+  hal::ref<rmd_mc_x> p_mc_x,
+  hal::velocity_servo::settings const& p_settings)
+  : m_mc_x(p_mc_x)
+  , m_velocity(p_settings.velocity)
+{
+  driver_configure(p_settings);
+}
+
+void rmd_mc_x::velocity_servo::driver_enable(bool p_state)
+{
+  // The motor runs again on its next control command.
+  if (not p_state) {
+    m_mc_x->system_control(system::off);
+  }
+}
+
+void rmd_mc_x::velocity_servo::driver_position(
+  hal::microdegrees p_target_position)
+{
+  m_mc_x->position(p_target_position, m_velocity);
+}
+
+hal::basic_servo::position_range_t
+rmd_mc_x::velocity_servo::driver_position_range()
+{
+  // Positions are signed 32-bit, in 0.01 degree steps.
+  constexpr hal::microdegrees min =
+    std::numeric_limits<hal::i32>::min() * angle_step;
+  constexpr hal::microdegrees max =
+    std::numeric_limits<hal::i32>::max() * angle_step;
+  return { .min = min, .max = max };
+}
+
+hal::microdegrees rmd_mc_x::velocity_servo::driver_position()
+{
+  m_mc_x->request(read::multi_turn_angle);
+  return m_mc_x->feedback().multi_turn_angle();
+}
+
+bool rmd_mc_x::velocity_servo::driver_is_moving()
+{
+  m_mc_x->request(read::status_2);
+  return m_mc_x->feedback().raw_speed() != 0;
+}
+
+void rmd_mc_x::velocity_servo::driver_configure(
+  hal::velocity_servo::settings const& p_settings)
+{
+  auto const velocity = p_settings.velocity;
+  auto const max = driver_velocity_range().max;
+  if ((velocity > max) or (velocity < -max)) {
+    throw hal::operation_not_supported(this);
+  }
+  m_velocity = velocity;
+}
+
+hal::velocity_servo::status_t rmd_mc_x::velocity_servo::driver_status()
+{
+  m_mc_x->request(read::status_2);
+  return { .velocity = m_mc_x->feedback().speed() };
+}
+
+hal::velocity_servo::range_t rmd_mc_x::velocity_servo::driver_velocity_range()
+{
+  // The speed limit of a position move is an unsigned 16-bit dps value.
+  constexpr hal::microdegrees_per_second max =
+    std::numeric_limits<hal::u16>::max() * speed_step;
+  return { .max = max };
+}
+
 void rmd_mc_x::send(std::array<hal::byte, 8> const& p_payload)
 {
   wait_for_reply();

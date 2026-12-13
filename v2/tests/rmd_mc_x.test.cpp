@@ -628,10 +628,157 @@ void rmd_mc_x_test()
     }));
   };
 }
+
+void velocity_servo_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+  using servo = rmd_mc_x::velocity_servo;
+
+  "velocity_servo moves at the configured speed"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(mc_x, { .velocity = 60 * deg / s });
+
+    // Exercise
+    motor.position(180 * deg);
+    motor.configure({ .velocity = -120 * deg / s });
+    motor.position(-180 * deg);
+
+    // Verify
+    // 180 degrees is 18,000 = 0x4650 steps; 60 dps is 0x3C
+    expect(that % 3 == b.transceiver.sent.size());
+    expect(bytes{ 0xA4, 0, 0x3C, 0x00, 0x50, 0x46, 0x00, 0x00 } ==
+           bytes_of(b.transceiver.sent[1]));
+    // 120 dps is 0x78, the sign ignored
+    expect(bytes{ 0xA4, 0, 0x78, 0x00, 0xB0, 0xB9, 0xFF, 0xFF } ==
+           bytes_of(b.transceiver.sent[2]));
+  };
+
+  "velocity_servo ranges follow the protocol"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(mc_x, { .velocity = 60 * deg / s });
+
+    // Exercise
+    auto const velocity = motor.velocity_range();
+    auto const position = motor.position_range();
+
+    // Verify
+    using hal::microdegrees;
+    using hal::microdegrees_per_second;
+    // The largest speed limit, 65,535 dps
+    constexpr hal::i64 max_speed =
+      hal::i64{ std::numeric_limits<hal::u16>::max() } * 1'000'000;
+    // The largest and smallest positions, in 0.01 degree steps
+    constexpr hal::i64 max_position =
+      hal::i64{ std::numeric_limits<hal::i32>::max() } * 10'000;
+    constexpr hal::i64 min_position =
+      hal::i64{ std::numeric_limits<hal::i32>::min() } * 10'000;
+    expect(velocity.max ==
+           microdegrees_per_second{ max_speed, microdegrees_per_second::unit });
+    expect(position.max == microdegrees{ max_position, microdegrees::unit });
+    expect(position.min == microdegrees{ min_position, microdegrees::unit });
+  };
+
+  "velocity_servo rejects speeds above its range"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(mc_x, { .velocity = 60 * deg / s });
+    // The range's max: the largest speed limit, 65,535 dps
+    constexpr hal::i64 max_speed =
+      hal::i64{ std::numeric_limits<hal::u16>::max() } * 1'000'000;
+
+    // Exercise + Verify
+    expect(throws<hal::operation_not_supported>([&motor]() {
+      motor.configure(
+        { .velocity = { max_speed + 1, hal::microdegrees_per_second::unit } });
+    }));
+    expect(throws<hal::operation_not_supported>([&mc_x]() {
+      servo other(mc_x,
+                  { .velocity = { -(max_speed + 1),
+                                  hal::microdegrees_per_second::unit } });
+    }));
+    expect(throws<hal::operation_not_supported>([&motor]() {
+      motor.configure({ .velocity = { std::numeric_limits<hal::i64>::min(),
+                                      hal::microdegrees_per_second::unit } });
+    }));
+    expect(nothrow([&motor]() {
+      motor.configure(
+        { .velocity = { -max_speed, hal::microdegrees_per_second::unit } });
+    }));
+  };
+
+  "velocity_servo reads the position"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(mc_x, { .velocity = 60 * deg / s });
+    // -54,000 steps = -1.5 turns
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x92, 0, 0, 0, 0x10, 0x2D, 0xFF, 0xFF };
+    };
+
+    // Exercise
+    auto const position = motor.position();
+
+    // Verify
+    expect(that % 0x92 == b.transceiver.sent.back().payload[0]);
+    expect(-540 * deg == position);
+  };
+
+  "velocity_servo reads the speed"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(mc_x, { .velocity = 60 * deg / s });
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x9C, 30, 0, 0, 0xC4, 0xFF, 0, 0 };
+    };
+
+    // Exercise
+    auto const status = motor.status();
+    auto const moving = motor.is_moving();
+
+    // Verify
+    expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+    expect(-60 * deg / s == status.velocity);
+    expect(moving);
+
+    // Setup
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x9C, 30, 0, 0, 0, 0, 0, 0 };
+    };
+
+    // Exercise + Verify
+    expect(not motor.is_moving());
+  };
+
+  "velocity_servo enable(false) turns the motor off"_test = []() {
+    // Setup
+    bench b;
+    rmd_mc_x mc_x(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    servo motor(mc_x, { .velocity = 60 * deg / s });
+
+    // Exercise
+    motor.enable(false);
+    motor.enable(true);
+
+    // Verify
+    // enable(true) sends nothing: the next position() runs the motor.
+    expect(that % 2 == b.transceiver.sent.size());
+    expect(bytes{ 0x80, 0, 0, 0, 0, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[1]));
+  };
+}
 }  // namespace
 
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
   rmd_mc_x_test();
+  velocity_servo_test();
 }
