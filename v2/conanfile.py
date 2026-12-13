@@ -95,7 +95,7 @@ class libhal_actuator_conan(ConanFile):
         # (alpha.N) so far. Remove include_prerelease once they are published.
         self.requires("libhal/[>=5.0.0-alpha.33 <6, include_prerelease]",
                       transitive_headers=True)
-        self.requires("libhal-util/[>=6.0.0-alpha.17 <7, include_prerelease]",
+        self.requires("libhal-util/[>=6.0.0-alpha.18 <7, include_prerelease]",
                       transitive_headers=True)
 
     def layout(self):
