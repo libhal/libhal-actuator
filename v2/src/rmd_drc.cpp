@@ -42,17 +42,20 @@ enum class command : hal::byte
   position_2 = 0xA4,
 };
 
+// Units of the protocol's steps
+constexpr auto degree = mp_units::angular::degree;
+constexpr auto centidegree = mp_units::si::centi<degree>;
+constexpr auto second = mp_units::si::second;
+
 // The protocol's steps at the motor shaft
 /// Positions and multi-turn angles count 0.01 degrees
-constexpr hal::microdegrees angle_step =
-  1 * mp_units::si::centi<mp_units::angular::degree>;
+constexpr hal::microdegrees angle_step = 1 * centidegree;
 /// Speed commands count 0.01 degrees per second
 constexpr hal::microdegrees_per_second speed_command_step =
-  1 * mp_units::si::centi<mp_units::angular::degree> / mp_units::si::second;
+  1 * centidegree / second;
 /// Reported speeds and the speed limit of a position move count whole
 /// degrees per second
-constexpr hal::microdegrees_per_second speed_step =
-  1 * mp_units::angular::degree / mp_units::si::second;
+constexpr hal::microdegrees_per_second speed_step = 1 * degree / second;
 
 /**
  * @brief A value at the output shaft in the protocol's steps at the motor
@@ -416,7 +419,8 @@ hal::u16 rmd_drc::feedback_t::raw_voltage() const
 hal::microvolts rmd_drc::feedback_t::voltage() const
 {
   // The voltage counts 0.1 V.
-  constexpr hal::microvolts step = 1 * mp_units::si::deci<mp_units::si::volt>;
+  constexpr auto decivolt = mp_units::si::deci<mp_units::si::volt>;
+  constexpr hal::microvolts step = 1 * decivolt;
   return raw_voltage() * step;
 }
 
@@ -430,12 +434,11 @@ hal::i8 rmd_drc::feedback_t::raw_temperature() const
 hal::nanokelvin rmd_drc::feedback_t::temperature() const
 {
   // Worked out at compile time, so reading costs one multiply and one add.
+  constexpr auto celsius = mp_units::si::degree_Celsius;
   constexpr hal::nanokelvin zero_celsius =
-    (mp_units::si::ice_point +
-     mp_units::delta<mp_units::si::degree_Celsius>(hal::i64{ 0 }))
+    (mp_units::si::ice_point + mp_units::delta<celsius>(hal::i64{ 0 }))
       .quantity_from(mp_units::si::absolute_zero);
-  constexpr hal::nanokelvin one_degree =
-    mp_units::delta<mp_units::si::degree_Celsius>(1);
+  constexpr hal::nanokelvin one_degree = mp_units::delta<celsius>(1);
   return zero_celsius + (raw_temperature() * one_degree);
 }
 
