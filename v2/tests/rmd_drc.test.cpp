@@ -423,7 +423,7 @@ void rmd_drc_test()
     // Verify
     expect(that % 1 == waiter.blocks);
     expect(that % 4 == b.transceiver.sent.size());
-    expect(that % 25 == drc.feedback().temperature);
+    expect(that % 25 == drc.feedback().raw_temperature());
   };
 
   "a missing reply makes the next command throw, then frees it"_test = []() {
@@ -486,11 +486,11 @@ void rmd_drc_test()
 
     // Verify
     auto const feedback = drc.feedback();
-    expect(that % 30 == feedback.temperature);
-    expect(that % -100 == feedback.torque_current);
-    expect(that % -720 == feedback.speed);
+    expect(that % 30 == feedback.raw_temperature());
+    expect(that % -100 == feedback.raw_torque_current());
+    expect(that % -720 == feedback.raw_speed());
     // The largest 14-bit value
-    expect(that % ((1U << 14U) - 1U) == feedback.encoder);
+    expect(that % ((1U << 14U) - 1U) == feedback.encoder());
   };
 
   "request() decodes status 1 and its error flags"_test = []() {
@@ -508,20 +508,85 @@ void rmd_drc_test()
 
     // Verify
     auto const feedback = drc.feedback();
-    expect(that % 45 == feedback.temperature);
-    expect(that % 240 == feedback.volts);
+    expect(that % 45 == feedback.raw_temperature());
+    expect(that % 240 == feedback.raw_voltage());
+    expect(that % 0b1001 == feedback.error_state());
     expect(feedback.low_voltage());
     expect(feedback.over_temperature());
   };
 
+  "feedback_t converts to units at the output shaft"_test = []() {
+    // Setup
+    using namespace mp_units::angular::unit_symbols;
+    using mp_units::si::unit_symbols::s;
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    b.transceiver.echo = false;
+
+    // Exercise
+    // -36,000 steps is -360 degrees at the motor shaft
+    waiter.on_block = [&b]() {
+      b.interrupt.deliver(
+        reply({ 0x92, 0x60, 0x73, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }));
+    };
+    drc.request(rmd_drc::read::multi_turn_angle);
+    // 30 C, -100 current, -720 dps
+    waiter.on_block = [&b]() {
+      b.interrupt.deliver(
+        reply({ 0x9C, 30, 0x9C, 0xFF, 0x30, 0xFD, 0xFF, 0x3F }));
+    };
+    drc.request(rmd_drc::read::status_2);
+    // 24.0 V
+    waiter.on_block = [&b]() {
+      b.interrupt.deliver(reply({ 0x9A, 30, 0, 0xF0, 0x00, 0, 0, 0 }));
+    };
+    drc.request(rmd_drc::read::status_1);
+
+    // Verify
+    auto const feedback = drc.feedback();
+    // Both divided by the gear ratio of 6
+    expect(-60 * deg == feedback.multi_turn_angle());
+    expect(-120 * deg / s == feedback.speed());
+    // -100 × 33 A / 2,048 is -1,611,328.125 µA
+    expect(that % -1'611'328 == feedback.torque_current().numerical_value_in(
+                                  hal::microamperes::unit));
+    expect(that % 24'000'000 ==
+           feedback.voltage().numerical_value_in(hal::microvolts::unit));
+    // 30 C is 303.15 K
+    expect(that % 303'150'000'000 ==
+           feedback.temperature().numerical_value_in(hal::nanokelvin::unit));
+  };
+
   "the error flags read the right bits"_test = []() {
     rmd_drc::feedback_t feedback{};
-    feedback.error_state = 0b0000'0100;
+    feedback.status_1_reply[6] = 0b0000'0100;
     expect(not feedback.low_voltage());
     expect(not feedback.over_temperature());
-    feedback.error_state = 0b0000'1000;
+    feedback.status_1_reply[6] = 0b0000'1000;
     expect(not feedback.low_voltage());
     expect(feedback.over_temperature());
+  };
+
+  "the temperature comes from the later status reply"_test = []() {
+    // Setup
+    rmd_drc::feedback_t feedback{};
+    feedback.status_1_reply[0] = 40;
+    feedback.status_2_reply[0] = 35;
+
+    // Exercise
+    feedback.latest_status = 1;
+    auto const from_status_1 = feedback.raw_temperature();
+    feedback.latest_status = 2;
+    auto const from_status_2 = feedback.raw_temperature();
+
+    // Verify
+    expect(that % 40 == from_status_1);
+    expect(that % 35 == from_status_2);
   };
 
   "request() sign-extends the 56-bit multi-turn angle"_test = []() {
@@ -539,7 +604,7 @@ void rmd_drc_test()
     drc.request(rmd_drc::read::multi_turn_angle);
 
     // Verify
-    expect(that % -36'000 == drc.feedback().multi_turn_angle);
+    expect(that % -36'000 == drc.feedback().raw_multi_turn_angle());
 
     // Setup
     waiter.on_block = [&b]() {
@@ -553,7 +618,7 @@ void rmd_drc_test()
 
     // Verify
     expect(that % static_cast<hal::i64>((hal::u64{ 1 } << 55U) - 1U) ==
-           drc.feedback().multi_turn_angle);
+           drc.feedback().raw_multi_turn_angle());
   };
 
   "clearing the error flags ends on the status 1 reply"_test = []() {
@@ -587,7 +652,7 @@ void rmd_drc_test()
 
     // Verify
     expect(that % before == drc.feedback().replies);
-    expect(that % 0 == drc.feedback().temperature);
+    expect(that % 0 == drc.feedback().raw_temperature());
   };
 
   "the subscription ends with the driver"_test = []() {

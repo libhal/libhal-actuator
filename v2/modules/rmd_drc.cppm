@@ -42,19 +42,24 @@ namespace hal::actuator {
  * Commanding several motors in a loop therefore overlaps each motor's reply
  * time with the frames for the others.
  *
- * Replies arrive through the `hal::can_interrupt`. Every reply updates
- * `feedback()`. The reply to a velocity or position command carries the
- * temperature, torque current, speed and encoder, so a control loop gets that
- * data without asking for it.
+ * Replies arrive through the `hal::can_interrupt`. The interrupt only copies
+ * each reply's bytes into `feedback()`; its member functions decode a field
+ * when you ask for it. The reply to a velocity or position
+ * command carries the temperature, torque current, speed and encoder, so a
+ * control loop gets that data without asking for it.
  *
  * # Units
  *
  * Commands take speeds and positions at the output shaft, after the gearbox,
  * as integers: `hal::microdegrees` and `hal::microdegrees_per_second`. The
  * driver multiplies them by `settings::gear_ratio` for the motor and rounds
- * to the protocol's steps, with no float math. `feedback()` holds the raw
- * values the motor reports, which are at the motor shaft. Divide its angle
- * and speed by `gear_ratio()` for the output shaft.
+ * to the protocol's steps, with no float math. `feedback_t`'s functions
+ * report in the same units, also at the output shaft.
+ *
+ * Its `raw_*()` functions return the values exactly as the motor reports
+ * them, at the motor shaft. For example, `raw_multi_turn_angle()` counts 0.01
+ * degree steps of the motor shaft, so with a gear ratio of 6, a raw angle of
+ * 36,000 is 60 degrees, or 60,000,000 microdegrees, at the output shaft.
  *
  * # Wiring
  *
@@ -71,7 +76,7 @@ namespace hal::actuator {
  *                            { .id = 1, .gear_ratio = 6 });
  * drc.velocity(60 * deg / s);
  * drc.request(hal::actuator::rmd_drc::read::multi_turn_angle);
- * auto const angle = drc.feedback().multi_turn_angle;
+ * hal::microdegrees const angle = drc.feedback().multi_turn_angle();
  * ```
  *
  * @warning Not tested on hardware yet.
@@ -82,13 +87,11 @@ public:
   /// Requests that read the motor's state into `feedback()`
   enum class read : hal::byte
   {
-    /// Updates `feedback_t::multi_turn_angle`
+    /// Updates the multi-turn angle
     multi_turn_angle = 0x92,
-    /// Updates `feedback_t::temperature`, `feedback_t::volts` and
-    /// `feedback_t::error_state`
+    /// Updates the temperature, voltage and error flags
     status_1 = 0x9A,
-    /// Updates `feedback_t::temperature`, `feedback_t::torque_current`,
-    /// `feedback_t::speed` and `feedback_t::encoder`
+    /// Updates the temperature, torque current, speed and encoder
     status_2 = 0x9C,
   };
 
@@ -101,45 +104,82 @@ public:
     stop = 0x81,
     /// Resume the motor after `stop`
     running = 0x88,
-    /// Clear the error flags in `feedback_t::error_state`. The motor keeps a
+    /// Clear the motor's error flags. The motor keeps a
     /// flag set while its cause is still present.
     clear_error_flags = 0x9B,
   };
 
-  /// The motor's state from its latest replies, in the motor's own units
+  /**
+   * @brief The motor's latest replies, as the bytes the motor sent
+   *
+   * The interrupt only copies bytes in. Each function decodes its field when
+   * called, so a field you never read costs nothing.
+   *
+   * The functions without `raw_` return the output shaft in the units the
+   * commands take. The `raw_` functions return the motor's own units at the
+   * motor shaft.
+   */
   struct feedback_t
   {
+    /// Bytes 1 to 7 of one reply. Byte 0 is the command the reply answers.
+    using reply_bytes = std::array<hal::byte, 7>;
+
     /// Number of replies received. Compare two readings to tell whether a
     /// new reply arrived in between.
     hal::u32 replies = 0;
-    /// Angle of the motor shaft since its zero position, in 0.01 degree
-    /// steps. Positive is clockwise.
-    hal::i64 multi_turn_angle = 0;
-    /// Torque current, from -2048 to 2048 for -33 A to 33 A
-    hal::i16 torque_current = 0;
-    /// Speed of the motor shaft, in degrees per second
-    hal::i16 speed = 0;
-    /// Single-turn encoder position, from 0 to the encoder's resolution
-    hal::u16 encoder = 0;
-    /// Supply voltage, in 0.1 V steps
-    hal::u16 volts = 0;
-    /// Motor temperature, in degrees Celsius
-    hal::i8 temperature = 0;
-    /// Error flags. See `low_voltage()` and `over_temperature()`.
-    hal::u8 error_state = 0;
+    /// Turns of the motor shaft per turn of the output shaft
+    hal::u16 gear_ratio = 1;
+    /// The latest reply to `read::multi_turn_angle`
+    reply_bytes multi_turn_angle_reply{};
+    /// The latest reply to `read::status_1`
+    reply_bytes status_1_reply{};
+    /// The latest reply to `read::status_2`, a velocity command or a position
+    /// command, which all share one layout
+    reply_bytes status_2_reply{};
+    /// Which status reply came last, for `temperature()`: 1 or 2
+    hal::u8 latest_status = 2;
 
+    /// @return hal::microdegrees - angle of the output shaft since the
+    /// motor's zero position. Positive is clockwise.
+    [[nodiscard]] hal::microdegrees multi_turn_angle() const;
+    /// @return hal::i64 - angle of the motor shaft since its zero position,
+    /// in 0.01 degree steps. Positive is clockwise.
+    [[nodiscard]] hal::i64 raw_multi_turn_angle() const;
+
+    /// @return hal::microdegrees_per_second - speed of the output shaft
+    [[nodiscard]] hal::microdegrees_per_second speed() const;
+    /// @return hal::i16 - speed of the motor shaft, in degrees per second
+    [[nodiscard]] hal::i16 raw_speed() const;
+
+    /// @return hal::microamperes - torque current
+    [[nodiscard]] hal::microamperes torque_current() const;
+    /// @return hal::i16 - torque current, from -2048 to 2048 for -33 A to
+    /// 33 A
+    [[nodiscard]] hal::i16 raw_torque_current() const;
+
+    /// @return hal::microvolts - supply voltage
+    [[nodiscard]] hal::microvolts voltage() const;
+    /// @return hal::u16 - supply voltage, in 0.1 V steps
+    [[nodiscard]] hal::u16 raw_voltage() const;
+
+    /// @return hal::nanokelvin - motor temperature, from the later of the
+    /// two status replies
+    [[nodiscard]] hal::nanokelvin temperature() const;
+    /// @return hal::i8 - motor temperature, in degrees Celsius
+    [[nodiscard]] hal::i8 raw_temperature() const;
+
+    /// @return hal::u16 - single-turn encoder position of the motor shaft,
+    /// from 0 to the encoder's resolution, which depends on the motor model
+    [[nodiscard]] hal::u16 encoder() const;
+
+    /// @return hal::u8 - the error flags. See `low_voltage()` and
+    /// `over_temperature()`.
+    [[nodiscard]] hal::u8 error_state() const;
     /// @return true - if the motor has stopped because its supply voltage is
     /// too low
-    [[nodiscard]] constexpr bool low_voltage() const noexcept
-    {
-      return (error_state & 0b0000'0001U) != 0;
-    }
-
+    [[nodiscard]] bool low_voltage() const;
     /// @return true - if the motor has stopped because it is too hot
-    [[nodiscard]] constexpr bool over_temperature() const noexcept
-    {
-      return (error_state & 0b0000'1000U) != 0;
-    }
+    [[nodiscard]] bool over_temperature() const;
   };
 
   /// Configuration of one motor
@@ -241,19 +281,19 @@ public:
   void system_control(system p_command);
 
   /**
-   * @brief The motor's state from its latest replies
+   * @brief The motor's latest replies
    *
    * Safe to call while replies arrive. The copy is never a mix of two
    * replies.
    *
-   * @return feedback_t - a copy of the latest feedback
+   * @return feedback_t - a copy of the latest replies
    */
   [[nodiscard]] feedback_t feedback() const;
 
   /// @return hal::u16 - turns of the motor shaft per turn of the output shaft
   [[nodiscard]] hal::u16 gear_ratio() const noexcept
   {
-    return m_gear_ratio;
+    return m_feedback.gear_ratio;
   }
 
   /**
@@ -497,7 +537,6 @@ private:
   hal::u64 m_deadline = 0;
   hal::time_duration m_reply_timeout;
   hal::u32 m_id;
-  hal::u16 m_gear_ratio;
   /// Incremented before and after each update of `m_feedback` by the
   /// interrupt, so an odd value means an update is in progress.
   hal::u32 volatile m_sequence = 0;
