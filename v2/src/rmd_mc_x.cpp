@@ -190,7 +190,6 @@ rmd_mc_x::velocity_servo::velocity_servo(
   : m_mc_x(p_mc_x)
   , m_velocity(p_settings.velocity)
 {
-  driver_configure(p_settings);
 }
 
 void rmd_mc_x::velocity_servo::driver_enable(bool p_state)
@@ -233,12 +232,8 @@ bool rmd_mc_x::velocity_servo::driver_is_moving()
 void rmd_mc_x::velocity_servo::driver_configure(
   hal::velocity_servo::settings const& p_settings)
 {
-  auto const velocity = p_settings.velocity;
-  auto const max = driver_velocity_range().max;
-  if ((velocity > max) or (velocity < -max)) {
-    throw hal::operation_not_supported(this);
-  }
-  m_velocity = velocity;
+  // A speed above the range saturates when the position command is built.
+  m_velocity = p_settings.velocity;
 }
 
 hal::velocity_servo::status_t rmd_mc_x::velocity_servo::driver_status()

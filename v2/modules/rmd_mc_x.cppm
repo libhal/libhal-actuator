@@ -317,8 +317,7 @@ public:
      *
      * @param p_mc_x - the motor. It must outlive the servo.
      * @param p_settings - the speed of position moves. Its sign is ignored.
-     * @throws hal::operation_not_supported - if the speed is above
-     * `velocity_range().max`
+     * Speeds above `velocity_range().max` saturate at it.
      */
     velocity_servo(hal::ref<rmd_mc_x> p_mc_x [[clang::lifetimebound]],
                    hal::velocity_servo::settings const& p_settings);
