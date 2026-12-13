@@ -55,7 +55,7 @@ T to_motor_steps(hal::i64 p_value, rmd_drc const& p_drc)
 {
   // Clamping to 2^47 first keeps the product in 64 bits, since the gear ratio
   // is under 2^16. Every field saturates well before 2^47 micro units.
-  constexpr hal::i64 limit = 140'737'488'355'328;
+  constexpr auto limit = static_cast<hal::i64>(hal::u64{ 1 } << 47U);
   auto const product = std::clamp(p_value, -limit, limit) * p_drc.gear_ratio();
   auto const steps = hal::divide<hal::rounding::round, Divisor>(product);
   return static_cast<T>(std::clamp<hal::i64>(

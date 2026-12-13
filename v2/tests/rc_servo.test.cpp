@@ -129,7 +129,7 @@ void rc_servo_test()
       servo.position(90 * deg);
 
       // Verify
-      expect(that % 65535 == *pwm.duty[0]);
+      expect(that % std::numeric_limits<hal::u16>::max() == *pwm.duty[0]);
     };
 
   "position() works with a reversed range"_test = []() {
