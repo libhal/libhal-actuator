@@ -42,22 +42,35 @@ enum class command : hal::byte
   position_2 = 0xA4,
 };
 
+// The protocol's steps at the motor shaft
+/// Positions and multi-turn angles count 0.01 degrees
+constexpr hal::microdegrees angle_step =
+  1 * mp_units::si::centi<mp_units::angular::degree>;
+/// Speed commands count 0.01 degrees per second
+constexpr hal::microdegrees_per_second speed_command_step =
+  1 * mp_units::si::centi<mp_units::angular::degree> / mp_units::si::second;
+/// Reported speeds and the speed limit of a position move count whole
+/// degrees per second
+constexpr hal::microdegrees_per_second speed_step =
+  1 * mp_units::angular::degree / mp_units::si::second;
+
 /**
  * @brief A value at the output shaft in the protocol's steps at the motor
- * shaft: `p_value * gear_ratio() / Divisor`, rounded to the nearest step and
+ * shaft: `p_value * gear_ratio() / Step`, rounded to the nearest step and
  * clamped to `T`
  *
  * @tparam T - the protocol field's type
- * @tparam Divisor - micro units per protocol step
+ * @tparam Step - one protocol step, in the same micro unit as `p_value`
  */
-template<std::integral T, hal::i64 Divisor>
+template<std::integral T, auto Step>
 T to_motor_steps(hal::i64 p_value, rmd_drc const& p_drc)
 {
+  constexpr hal::i64 divisor = Step.numerical_value_in(Step.unit);
   // Clamping to 2^47 first keeps the product in 64 bits, since the gear ratio
   // is under 2^16. Every field saturates well before 2^47 micro units.
   constexpr auto limit = static_cast<hal::i64>(hal::u64{ 1 } << 47U);
   auto const product = std::clamp(p_value, -limit, limit) * p_drc.gear_ratio();
-  auto const steps = hal::divide<hal::rounding::round, Divisor>(product);
+  auto const steps = hal::divide<hal::rounding::round, divisor>(product);
   return static_cast<T>(std::clamp<hal::i64>(
     steps, std::numeric_limits<T>::min(), std::numeric_limits<T>::max()));
 }
@@ -73,20 +86,22 @@ struct motor_value
 
 /**
  * @brief Protocol steps at the motor shaft as micro units at the output
- * shaft: `steps * MicrosPerStep / gear_ratio`, rounded as `Mode` says
+ * shaft: `steps * Step / gear_ratio`, rounded as `Mode` says
  *
  * Saturates at the limits of `hal::i64`, which only a multi-turn angle can
  * reach.
  *
  * @tparam Mode - how to round
- * @tparam MicrosPerStep - micro units per protocol step
+ * @tparam Step - one protocol step, in the micro unit to return
  */
-template<hal::rounding Mode, hal::i64 MicrosPerStep>
+template<hal::rounding Mode, auto Step>
 hal::i64 to_output_units(motor_value p_value)
 {
+  constexpr hal::i64 micros_per_step = Step.numerical_value_in(Step.unit);
   constexpr hal::i64 limit =
-    std::numeric_limits<hal::i64>::max() / MicrosPerStep;
-  auto const micros = std::clamp(p_value.steps, -limit, limit) * MicrosPerStep;
+    std::numeric_limits<hal::i64>::max() / micros_per_step;
+  auto const micros =
+    std::clamp(p_value.steps, -limit, limit) * micros_per_step;
   return hal::divide<Mode, hal::i64>(
     { .num = micros, .den = p_value.gear_ratio });
 }
@@ -143,9 +158,7 @@ rmd_drc::rmd_drc(hal::ref<hal::can_transceiver> p_transceiver,
 
 void rmd_drc::velocity(hal::microdegrees_per_second p_speed)
 {
-  // The protocol counts 0.01 degrees per second at the motor shaft.
-  constexpr hal::i64 microdegrees_per_step = 10'000;
-  auto const speed = to_motor_steps<hal::i32, microdegrees_per_step>(
+  auto const speed = to_motor_steps<hal::i32, speed_command_step>(
     p_speed.numerical_value_in(p_speed.unit), *this);
   auto const bits = static_cast<hal::u32>(speed);
 
@@ -165,17 +178,12 @@ void rmd_drc::velocity(hal::microdegrees_per_second p_speed)
 void rmd_drc::position(hal::microdegrees p_position,
                        hal::microdegrees_per_second p_max_speed)
 {
-  // Positions count 0.01 degrees at the motor shaft.
-  constexpr hal::i64 microdegrees_per_step = 10'000;
-  // The speed limit counts whole degrees per second.
-  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
-  auto const position = to_motor_steps<hal::i32, microdegrees_per_step>(
+  auto const position = to_motor_steps<hal::i32, angle_step>(
     p_position.numerical_value_in(p_position.unit), *this);
   // In 64 bits the input clamp keeps this far from the limits, so the
   // absolute value can't overflow.
-  auto const max_speed =
-    to_motor_steps<hal::i64, microdegrees_per_second_per_step>(
-      p_max_speed.numerical_value_in(p_max_speed.unit), *this);
+  auto const max_speed = to_motor_steps<hal::i64, speed_step>(
+    p_max_speed.numerical_value_in(p_max_speed.unit), *this);
   auto const max_speed_bits = static_cast<hal::u16>(std::min<hal::i64>(
     std::abs(max_speed), std::numeric_limits<hal::u16>::max()));
   auto const position_bits = static_cast<hal::u32>(position);
@@ -252,7 +260,8 @@ void rmd_drc::wait_for_reply()
   hal::notifier::scope operation(m_notifier, hal::notifier::no_disarm{});
   auto const frequency = static_cast<hal::u64>(
     m_clock->frequency().numerical_value_in(mp_units::si::hertz));
-  constexpr hal::u64 nanoseconds_per_second = 1'000'000'000;
+  constexpr auto nanoseconds_per_second = static_cast<hal::u64>(
+    std::chrono::nanoseconds(std::chrono::seconds(1)).count());
 
   while (m_awaited_reply != 0) {
     auto const now = m_clock->uptime();
@@ -296,13 +305,12 @@ rmd_drc::velocity_servo::driver_position_range()
 {
   // Positions are signed 32-bit, 0.01 degree steps at the motor shaft.
   // Rounding toward the middle keeps both ends inside the protocol's range.
-  constexpr hal::i64 microdegrees_per_step = 10'000;
   return {
-    .min = { to_output_units<hal::rounding::ceil, microdegrees_per_step>(
+    .min = { to_output_units<hal::rounding::ceil, angle_step>(
                { .steps = std::numeric_limits<hal::i32>::min(),
                  .gear_ratio = m_drc->gear_ratio() }),
              hal::microdegrees::unit },
-    .max = { to_output_units<hal::rounding::floor, microdegrees_per_step>(
+    .max = { to_output_units<hal::rounding::floor, angle_step>(
                { .steps = std::numeric_limits<hal::i32>::max(),
                  .gear_ratio = m_drc->gear_ratio() }),
              hal::microdegrees::unit },
@@ -342,9 +350,7 @@ hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
 {
   // The speed limit of a position move is an unsigned 16-bit dps value at
   // the motor shaft. Rounding down keeps it inside that limit.
-  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
-  return { .max = { to_output_units<hal::rounding::floor,
-                                    microdegrees_per_second_per_step>(
+  return { .max = { to_output_units<hal::rounding::floor, speed_step>(
                       { .steps = std::numeric_limits<hal::u16>::max(),
                         .gear_ratio = m_drc->gear_ratio() }),
                     hal::microdegrees_per_second::unit } };
@@ -352,21 +358,23 @@ hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
 
 hal::i64 rmd_drc::feedback_t::raw_multi_turn_angle() const
 {
-  // A signed 56-bit value in all 7 bytes. Flipping its sign bit, then
-  // subtracting that bit's weight, extends the sign to 64 bits.
-  constexpr hal::u64 sign_bit = hal::u64{ 1 } << 55U;
+  // A signed 56-bit value in all 7 bytes, least significant first. Placing
+  // it in the top 56 bits, then shifting right by 8, copies its sign bit
+  // into the top byte.
   hal::u64 raw = 0;
   for (auto const byte : multi_turn_angle_reply | std::views::reverse) {
     raw = (raw << 8U) | byte;
   }
-  return static_cast<hal::i64>(raw ^ sign_bit) -
-         static_cast<hal::i64>(sign_bit);
+  auto const top = static_cast<hal::i64>(raw << 8U);
+  // C++20 defines a right shift of a negative value as arithmetic, which is
+  // the sign extension wanted here.
+  // NOLINTNEXTLINE(bugprone-signed-bitwise)
+  return top >> 8U;
 }
 
 hal::microdegrees rmd_drc::feedback_t::multi_turn_angle() const
 {
-  constexpr hal::i64 microdegrees_per_step = 10'000;
-  return { to_output_units<hal::rounding::round, microdegrees_per_step>(
+  return { to_output_units<hal::rounding::round, angle_step>(
              { .steps = raw_multi_turn_angle(), .gear_ratio = gear_ratio }),
            hal::microdegrees::unit };
 }
@@ -378,12 +386,9 @@ hal::i16 rmd_drc::feedback_t::raw_speed() const
 
 hal::microdegrees_per_second rmd_drc::feedback_t::speed() const
 {
-  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
-  return {
-    to_output_units<hal::rounding::round, microdegrees_per_second_per_step>(
-      { .steps = raw_speed(), .gear_ratio = gear_ratio }),
-    hal::microdegrees_per_second::unit
-  };
+  return { to_output_units<hal::rounding::round, speed_step>(
+             { .steps = raw_speed(), .gear_ratio = gear_ratio }),
+           hal::microdegrees_per_second::unit };
 }
 
 hal::i16 rmd_drc::feedback_t::raw_torque_current() const
@@ -393,11 +398,13 @@ hal::i16 rmd_drc::feedback_t::raw_torque_current() const
 
 hal::microamperes rmd_drc::feedback_t::torque_current() const
 {
-  // -2,048 to 2,048 is -33 A to 33 A: one step is 33,000,000 / 2,048 µA,
-  // which is 515,625 / 32.
-  constexpr hal::i64 microamperes_per_32_steps = 515'625;
-  return { hal::divide<hal::rounding::round, 32>(raw_torque_current() *
-                                                 microamperes_per_32_steps),
+  // -2,048 to 2,048 is -33 A to 33 A.
+  constexpr hal::i64 full_scale_steps = 2'048;
+  constexpr hal::microamperes full_scale = 33 * mp_units::si::ampere;
+  constexpr auto full_scale_microamperes =
+    full_scale.numerical_value_in(full_scale.unit);
+  return { hal::divide<hal::rounding::round, full_scale_steps>(
+             raw_torque_current() * full_scale_microamperes),
            hal::microamperes::unit };
 }
 
@@ -408,8 +415,9 @@ hal::u16 rmd_drc::feedback_t::raw_voltage() const
 
 hal::microvolts rmd_drc::feedback_t::voltage() const
 {
-  constexpr hal::i64 microvolts_per_step = 100'000;
-  return { raw_voltage() * microvolts_per_step, hal::microvolts::unit };
+  // The voltage counts 0.1 V.
+  constexpr hal::microvolts step = 1 * mp_units::si::deci<mp_units::si::volt>;
+  return raw_voltage() * step;
 }
 
 hal::i8 rmd_drc::feedback_t::raw_temperature() const
@@ -421,10 +429,10 @@ hal::i8 rmd_drc::feedback_t::raw_temperature() const
 
 hal::nanokelvin rmd_drc::feedback_t::temperature() const
 {
-  constexpr hal::i64 nanokelvin_per_celsius = 1'000'000'000;
-  constexpr hal::i64 nanokelvin_at_zero_celsius = 273'150'000'000;
-  return mp_units::delta<mp_units::si::nano<mp_units::si::kelvin>>(
-    (raw_temperature() * nanokelvin_per_celsius) + nanokelvin_at_zero_celsius);
+  auto const celsius =
+    mp_units::si::ice_point + mp_units::delta<mp_units::si::degree_Celsius>(
+                                hal::i64{ raw_temperature() });
+  return celsius.quantity_from(mp_units::si::absolute_zero);
 }
 
 hal::u16 rmd_drc::feedback_t::encoder() const
