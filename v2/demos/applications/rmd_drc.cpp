@@ -55,11 +55,13 @@ void application()
   auto console = resources::console();
   hal::write(*console, "[rmd_drc] Application Starting...\n");
 
+  // Only this application uses the motor, so it needs no real lock
+  hal::no_op_lock lock;
   hal::actuator::rmd_drc drc(resources::can_transceiver(),
                              resources::can_interrupt(),
                              *resources::can_mask_filter(),
                              resources::clock(),
-                             resources::single_context_lock(),
+                             lock,
                              { .id = 1, .gear_ratio = 6 });
   hal::write(*console, "[rmd_drc] motor 1 is running\n");
   hal::actuator::rmd_drc::velocity_servo servo(drc,
