@@ -255,6 +255,32 @@ hal::velocity_servo::range_t rmd_mc_x::velocity_servo::driver_velocity_range()
   return { .max = max };
 }
 
+namespace {
+/// Speeds past 2^47 micro units saturate every speed command, and the clamp
+/// keeps `max speed * power` in 64 bits.
+hal::i64 speed_magnitude(hal::microdegrees_per_second p_speed)
+{
+  constexpr auto limit = static_cast<hal::i64>(hal::u64{ 1 } << 47U);
+  auto const value = p_speed.numerical_value_in(p_speed.unit);
+  return (value < 0) ? std::min(limit, -std::max(value, -limit))
+                     : std::min(limit, value);
+}
+}  // namespace
+
+rmd_mc_x::motor::motor(hal::ref<rmd_mc_x> p_mc_x,
+                       hal::microdegrees_per_second p_max_speed)
+  : m_mc_x(p_mc_x)
+  , m_max_speed(speed_magnitude(p_max_speed))
+{
+}
+
+void rmd_mc_x::motor::driver_power(hal::spercent16 p_power)
+{
+  auto const speed = hal::divide<hal::rounding::round, hal::spercent16::full>(
+    m_max_speed * p_power.value());
+  m_mc_x->velocity({ speed, hal::microdegrees_per_second::unit });
+}
+
 void rmd_mc_x::send(std::array<hal::byte, 8> const& p_payload)
 {
   wait_for_reply();
