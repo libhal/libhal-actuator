@@ -62,9 +62,18 @@ T to_motor_steps(hal::i64 p_value, rmd_drc const& p_drc)
     steps, std::numeric_limits<T>::min(), std::numeric_limits<T>::max()));
 }
 
+/// A value the motor reports and the gear ratio to scale it by
+struct motor_value
+{
+  /// The value in protocol steps at the motor shaft
+  hal::i64 steps;
+  /// Turns of the motor shaft per turn of the output shaft
+  hal::u16 gear_ratio;
+};
+
 /**
  * @brief Protocol steps at the motor shaft as micro units at the output
- * shaft: `p_steps * MicrosPerStep / gear_ratio()`, rounded as `Mode` says
+ * shaft: `steps * MicrosPerStep / gear_ratio`, rounded as `Mode` says
  *
  * Saturates at the limits of `hal::i64`, which only a multi-turn angle can
  * reach.
@@ -73,21 +82,21 @@ T to_motor_steps(hal::i64 p_value, rmd_drc const& p_drc)
  * @tparam MicrosPerStep - micro units per protocol step
  */
 template<hal::rounding Mode, hal::i64 MicrosPerStep>
-hal::i64 to_output_units(hal::i64 p_steps, rmd_drc const& p_drc)
+hal::i64 to_output_units(motor_value p_value)
 {
   constexpr hal::i64 limit =
     std::numeric_limits<hal::i64>::max() / MicrosPerStep;
-  auto const micros = std::clamp(p_steps, -limit, limit) * MicrosPerStep;
+  auto const micros = std::clamp(p_value.steps, -limit, limit) * MicrosPerStep;
   return hal::divide<Mode, hal::i64>(
-    { .num = micros, .den = p_drc.gear_ratio() });
+    { .num = micros, .den = p_value.gear_ratio });
 }
 
-/// Little-endian 16-bit field starting at a payload index
-constexpr hal::u16 u16_at(std::array<hal::byte, 8> const& p_payload,
+/// Little-endian 16-bit field starting at an index of a reply's bytes
+constexpr hal::u16 u16_at(rmd_drc::feedback_t::reply_bytes const& p_bytes,
                           std::size_t p_index)
 {
-  return static_cast<hal::u16>(hal::u32{ p_payload[p_index] } |
-                               (hal::u32{ p_payload[p_index + 1] } << 8U));
+  return static_cast<hal::u16>(hal::u32{ p_bytes[p_index] } |
+                               (hal::u32{ p_bytes[p_index + 1] } << 8U));
 }
 
 /// The first byte the motor answers a command with. It echoes the command,
@@ -110,9 +119,9 @@ rmd_drc::rmd_drc(hal::ref<hal::can_transceiver> p_transceiver,
   : m_transceiver(p_transceiver)
   , m_clock(p_clock)
   , m_lock(p_lock)
+  , m_feedback{ .gear_ratio = p_settings.gear_ratio }
   , m_reply_timeout(p_settings.reply_timeout)
   , m_id(base_id + p_settings.id)
-  , m_gear_ratio(p_settings.gear_ratio)
   , m_subscription(p_interrupt->on_receive(
       *this,
       hal::can_receive_filter{ .id = m_id, .mask = 0x1FFF'FFFF }))
@@ -290,27 +299,26 @@ rmd_drc::velocity_servo::driver_position_range()
   constexpr hal::i64 microdegrees_per_step = 10'000;
   return {
     .min = { to_output_units<hal::rounding::ceil, microdegrees_per_step>(
-               std::numeric_limits<hal::i32>::min(), *m_drc),
+               { .steps = std::numeric_limits<hal::i32>::min(),
+                 .gear_ratio = m_drc->gear_ratio() }),
              hal::microdegrees::unit },
     .max = { to_output_units<hal::rounding::floor, microdegrees_per_step>(
-               std::numeric_limits<hal::i32>::max(), *m_drc),
+               { .steps = std::numeric_limits<hal::i32>::max(),
+                 .gear_ratio = m_drc->gear_ratio() }),
              hal::microdegrees::unit },
   };
 }
 
 hal::microdegrees rmd_drc::velocity_servo::driver_position()
 {
-  constexpr hal::i64 microdegrees_per_step = 10'000;
   m_drc->request(read::multi_turn_angle);
-  return { to_output_units<hal::rounding::round, microdegrees_per_step>(
-             m_drc->feedback().multi_turn_angle, *m_drc),
-           hal::microdegrees::unit };
+  return m_drc->feedback().multi_turn_angle();
 }
 
 bool rmd_drc::velocity_servo::driver_is_moving()
 {
   m_drc->request(read::status_2);
-  return m_drc->feedback().speed != 0;
+  return m_drc->feedback().raw_speed() != 0;
 }
 
 void rmd_drc::velocity_servo::driver_configure(
@@ -326,13 +334,8 @@ void rmd_drc::velocity_servo::driver_configure(
 
 hal::velocity_servo::status_t rmd_drc::velocity_servo::driver_status()
 {
-  // The motor reports whole degrees per second at the motor shaft.
-  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
   m_drc->request(read::status_2);
-  return { .velocity = { to_output_units<hal::rounding::round,
-                                         microdegrees_per_second_per_step>(
-                           m_drc->feedback().speed, *m_drc),
-                         hal::microdegrees_per_second::unit } };
+  return { .velocity = m_drc->feedback().speed() };
 }
 
 hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
@@ -342,7 +345,8 @@ hal::velocity_servo::range_t rmd_drc::velocity_servo::driver_velocity_range()
   constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
   return { .max = { to_output_units<hal::rounding::floor,
                                     microdegrees_per_second_per_step>(
-                      std::numeric_limits<hal::u16>::max(), *m_drc),
+                      { .steps = std::numeric_limits<hal::u16>::max(),
+                        .gear_ratio = m_drc->gear_ratio() }),
                     hal::microdegrees_per_second::unit } };
 }
 
@@ -372,6 +376,103 @@ void rmd_drc::motor::driver_power(hal::spercent16 p_power)
   m_drc->velocity({ speed, hal::microdegrees_per_second::unit });
 }
 
+hal::i64 rmd_drc::feedback_t::raw_multi_turn_angle() const
+{
+  // A signed 56-bit value in all 7 bytes. Flipping its sign bit, then
+  // subtracting that bit's weight, extends the sign to 64 bits.
+  constexpr hal::u64 sign_bit = hal::u64{ 1 } << 55U;
+  hal::u64 raw = 0;
+  for (auto const byte : multi_turn_angle_reply | std::views::reverse) {
+    raw = (raw << 8U) | byte;
+  }
+  return static_cast<hal::i64>(raw ^ sign_bit) -
+         static_cast<hal::i64>(sign_bit);
+}
+
+hal::microdegrees rmd_drc::feedback_t::multi_turn_angle() const
+{
+  constexpr hal::i64 microdegrees_per_step = 10'000;
+  return { to_output_units<hal::rounding::round, microdegrees_per_step>(
+             { .steps = raw_multi_turn_angle(), .gear_ratio = gear_ratio }),
+           hal::microdegrees::unit };
+}
+
+hal::i16 rmd_drc::feedback_t::raw_speed() const
+{
+  return static_cast<hal::i16>(u16_at(status_2_reply, 3));
+}
+
+hal::microdegrees_per_second rmd_drc::feedback_t::speed() const
+{
+  constexpr hal::i64 microdegrees_per_second_per_step = 1'000'000;
+  return {
+    to_output_units<hal::rounding::round, microdegrees_per_second_per_step>(
+      { .steps = raw_speed(), .gear_ratio = gear_ratio }),
+    hal::microdegrees_per_second::unit
+  };
+}
+
+hal::i16 rmd_drc::feedback_t::raw_torque_current() const
+{
+  return static_cast<hal::i16>(u16_at(status_2_reply, 1));
+}
+
+hal::microamperes rmd_drc::feedback_t::torque_current() const
+{
+  // -2,048 to 2,048 is -33 A to 33 A: one step is 33,000,000 / 2,048 µA,
+  // which is 515,625 / 32.
+  constexpr hal::i64 microamperes_per_32_steps = 515'625;
+  return { hal::divide<hal::rounding::round, 32>(raw_torque_current() *
+                                                 microamperes_per_32_steps),
+           hal::microamperes::unit };
+}
+
+hal::u16 rmd_drc::feedback_t::raw_voltage() const
+{
+  return u16_at(status_1_reply, 2);
+}
+
+hal::microvolts rmd_drc::feedback_t::voltage() const
+{
+  constexpr hal::i64 microvolts_per_step = 100'000;
+  return { raw_voltage() * microvolts_per_step, hal::microvolts::unit };
+}
+
+hal::i8 rmd_drc::feedback_t::raw_temperature() const
+{
+  // Both status replies start with the temperature.
+  auto const& latest = (latest_status == 1) ? status_1_reply : status_2_reply;
+  return static_cast<hal::i8>(latest[0]);
+}
+
+hal::nanokelvin rmd_drc::feedback_t::temperature() const
+{
+  constexpr hal::i64 nanokelvin_per_celsius = 1'000'000'000;
+  constexpr hal::i64 nanokelvin_at_zero_celsius = 273'150'000'000;
+  return mp_units::delta<mp_units::si::nano<mp_units::si::kelvin>>(
+    (raw_temperature() * nanokelvin_per_celsius) + nanokelvin_at_zero_celsius);
+}
+
+hal::u16 rmd_drc::feedback_t::encoder() const
+{
+  return u16_at(status_2_reply, 5);
+}
+
+hal::u8 rmd_drc::feedback_t::error_state() const
+{
+  return status_1_reply[6];
+}
+
+bool rmd_drc::feedback_t::low_voltage() const
+{
+  return (error_state() & 0b0000'0001U) != 0;
+}
+
+bool rmd_drc::feedback_t::over_temperature() const
+{
+  return (error_state() & 0b0000'1000U) != 0;
+}
+
 void rmd_drc::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or
@@ -384,32 +485,25 @@ void rmd_drc::callback(hal::can_message const& p_message) noexcept
 
   m_sequence = m_sequence + 1;
   std::atomic_signal_fence(std::memory_order_seq_cst);
+  // Only copy here. feedback_t decodes the fields when they're read.
+  auto const copy_to = [&data](feedback_t::reply_bytes& p_bytes) {
+    std::ranges::copy(std::span(data).subspan<1>(), p_bytes.begin());
+  };
   switch (reply) {
-    case hal::value(read::status_1): {
-      m_feedback.temperature = static_cast<hal::i8>(data[1]);
-      m_feedback.volts = u16_at(data, 3);
-      m_feedback.error_state = data[7];
+    case hal::value(read::multi_turn_angle): {
+      copy_to(m_feedback.multi_turn_angle_reply);
       break;
     }
-    case hal::value(read::multi_turn_angle): {
-      // A signed 56-bit value in bytes 1 to 7. Flipping its sign bit, then
-      // subtracting that bit's weight, extends the sign to 64 bits.
-      constexpr hal::u64 sign_bit = hal::u64{ 1 } << 55U;
-      hal::u64 raw = 0;
-      for (std::size_t i = 7; i >= 1; i--) {
-        raw = (raw << 8U) | data[i];
-      }
-      m_feedback.multi_turn_angle =
-        static_cast<hal::i64>(raw ^ sign_bit) - static_cast<hal::i64>(sign_bit);
+    case hal::value(read::status_1): {
+      copy_to(m_feedback.status_1_reply);
+      m_feedback.latest_status = 1;
       break;
     }
     case hal::value(read::status_2):
     case hal::value(command::speed):
     case hal::value(command::position_2): {
-      m_feedback.temperature = static_cast<hal::i8>(data[1]);
-      m_feedback.torque_current = static_cast<hal::i16>(u16_at(data, 2));
-      m_feedback.speed = static_cast<hal::i16>(u16_at(data, 4));
-      m_feedback.encoder = u16_at(data, 6);
+      copy_to(m_feedback.status_2_reply);
+      m_feedback.latest_status = 2;
       break;
     }
     default: {
