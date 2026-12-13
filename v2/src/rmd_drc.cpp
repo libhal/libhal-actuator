@@ -494,9 +494,12 @@ hal::i64 rmd_drc::rotation_sensor::driver_read()
 
 hal::rotation_scale rmd_drc::rotation_sensor::driver_scale()
 {
-  // 36,000 steps of 0.01 degrees per turn of the motor shaft. The gear ratio
-  // is at least 1 and under 2^16, so this fits in 32 bits.
-  constexpr hal::u32 steps_per_revolution = 36'000;
+  // A turn of the motor shaft is 36,000 angle steps. The gear ratio is at
+  // least 1 and under 2^16, so the product fits in 32 bits.
+  constexpr hal::microdegrees turn = 1 * mp_units::angular::revolution;
+  constexpr auto steps_per_revolution =
+    static_cast<hal::u32>(turn.numerical_value_in(turn.unit) /
+                          angle_step.numerical_value_in(angle_step.unit));
   return { .counts = steps_per_revolution * m_drc->gear_ratio(),
            .revolutions = 1 };
 }
