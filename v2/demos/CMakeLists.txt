@@ -51,6 +51,7 @@ libhal_apply_compile_options(startup_code)
 
 set(DEMOS
     rc_servo
+    rmd_drc
 )
 
 foreach(demo IN LISTS DEMOS)

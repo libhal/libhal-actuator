@@ -23,3 +23,4 @@
 export module hal.actuator;
 
 export import :rc_servo;
+export import :rmd_drc;

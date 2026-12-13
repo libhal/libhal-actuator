@@ -1,0 +1,287 @@
+// Copyright 2026 Khalil Estell and the libhal contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+export module hal.actuator:rmd_drc;
+
+import std;
+
+import hal;
+
+namespace hal::actuator {
+/**
+ * @brief MyActuator RMD smart servo with a DRC motor driver, over CAN
+ *
+ * Implements version 1.62 of the RMD servo motor control protocol. Each
+ * command is one 8-byte CAN frame to ID 0x140 + the motor's ID, and the motor
+ * answers each one with a frame from the same ID.
+ *
+ * # One command in flight
+ *
+ * Motors stop answering correctly when they get a new command before they
+ * have answered the last one. So the driver keeps at most one command in
+ * flight per motor:
+ *
+ * - `velocity()` and `position()` send their command and return without
+ *   waiting for the reply.
+ * - Any call that sends while the last command has no reply yet waits first,
+ *   until the reply arrives or `settings::reply_timeout` passes since the last
+ *   command was sent.
+ * - `request()` and `system_control()` send, then wait for their own reply.
+ *
+ * Commanding several motors in a loop therefore overlaps each motor's reply
+ * time with the frames for the others.
+ *
+ * Replies arrive through the `hal::can_interrupt`. Every reply updates
+ * `feedback()`. The reply to a velocity or position command carries the
+ * temperature, torque current, speed and encoder, so a control loop gets that
+ * data without asking for it.
+ *
+ * # Units
+ *
+ * Commands take speeds and positions at the output shaft, after the gearbox,
+ * as integers: `hal::microdegrees` and `hal::microdegrees_per_second`. The
+ * driver multiplies them by `settings::gear_ratio` for the motor and rounds
+ * to the protocol's steps, with no float math. `feedback()` holds the raw
+ * values the motor reports, which are at the motor shaft. Divide its angle
+ * and speed by `gear_ratio()` for the output shaft.
+ *
+ * # Wiring
+ *
+ * The CAN bus must run at the motor's baud rate, 1 Mbit/s by default. The
+ * constructor sets the mask filter it gets to accept only the motor's ID,
+ * 0x140 + `settings::id`, so give each motor its own filter.
+ *
+ * Usage:
+ *
+ * ```cpp
+ * using namespace mp_units::angular::unit_symbols;
+ * using mp_units::si::unit_symbols::s;
+ * hal::actuator::rmd_drc drc(transceiver, interrupt, filter, clock, lock,
+ *                            { .id = 1, .gear_ratio = 6 });
+ * drc.velocity(60 * deg / s);
+ * drc.request(hal::actuator::rmd_drc::read::multi_turn_angle);
+ * auto const angle = drc.feedback().multi_turn_angle;
+ * ```
+ *
+ * @warning Not tested on hardware yet.
+ */
+export class rmd_drc final : private hal::can_receive_callback
+{
+public:
+  /// Requests that read the motor's state into `feedback()`
+  enum class read : hal::byte
+  {
+    /// Updates `feedback_t::multi_turn_angle`
+    multi_turn_angle = 0x92,
+    /// Updates `feedback_t::temperature`, `feedback_t::volts` and
+    /// `feedback_t::error_state`
+    status_1 = 0x9A,
+    /// Updates `feedback_t::temperature`, `feedback_t::torque_current`,
+    /// `feedback_t::speed` and `feedback_t::encoder`
+    status_2 = 0x9C,
+  };
+
+  /// Commands that change the state of the motor as a whole
+  enum class system : hal::byte
+  {
+    /// Turn the motor off and clear its running state
+    off = 0x80,
+    /// Stop the motor but keep its running state
+    stop = 0x81,
+    /// Resume the motor after `stop`
+    running = 0x88,
+    /// Clear the error flags in `feedback_t::error_state`. The motor keeps a
+    /// flag set while its cause is still present.
+    clear_error_flags = 0x9B,
+  };
+
+  /// The motor's state from its latest replies, in the motor's own units
+  struct feedback_t
+  {
+    /// Number of replies received. Compare two readings to tell whether a
+    /// new reply arrived in between.
+    hal::u32 replies = 0;
+    /// Angle of the motor shaft since its zero position, in 0.01 degree
+    /// steps. Positive is clockwise.
+    hal::i64 multi_turn_angle = 0;
+    /// Torque current, from -2048 to 2048 for -33 A to 33 A
+    hal::i16 torque_current = 0;
+    /// Speed of the motor shaft, in degrees per second
+    hal::i16 speed = 0;
+    /// Single-turn encoder position, from 0 to the encoder's resolution
+    hal::u16 encoder = 0;
+    /// Supply voltage, in 0.1 V steps
+    hal::u16 volts = 0;
+    /// Motor temperature, in degrees Celsius
+    hal::i8 temperature = 0;
+    /// Error flags. See `low_voltage()` and `over_temperature()`.
+    hal::u8 error_state = 0;
+
+    /// @return true - if the motor has stopped because its supply voltage is
+    /// too low
+    [[nodiscard]] constexpr bool low_voltage() const noexcept
+    {
+      return (error_state & 0b0000'0001U) != 0;
+    }
+
+    /// @return true - if the motor has stopped because it is too hot
+    [[nodiscard]] constexpr bool over_temperature() const noexcept
+    {
+      return (error_state & 0b0000'1000U) != 0;
+    }
+  };
+
+  /// Configuration of one motor
+  struct settings
+  {
+    /// The motor's ID, from 1 to 32. The motor uses CAN ID 0x140 + this.
+    hal::u8 id = 1;
+    /// Turns of the motor shaft per turn of the output shaft
+    hal::u16 gear_ratio = 1;
+    /// The longest time to wait for a reply after sending a command
+    hal::time_duration reply_timeout = std::chrono::milliseconds(10);
+  };
+
+  /**
+   * @brief Connect to a motor and start it
+   *
+   * Sends `system::off`, then `system::running`, and waits for both replies.
+   *
+   * @param p_transceiver - the CAN bus the motor is on
+   * @param p_interrupt - receive interrupt of the same bus. The driver
+   * subscribes to the motor's replies for its whole lifetime.
+   * @param p_filter - a hardware filter of the same bus. The constructor sets
+   * it to accept only the motor's ID, and doesn't change it after that.
+   * @param p_clock - measures the reply timeout
+   * @param p_lock - held for each exchange with the motor. Share one lock
+   * between every context that uses this driver, or pass a
+   * `hal::no_op_lock` when only one context does.
+   * @param p_settings - the motor's ID, gear ratio and reply timeout
+   * @throws hal::argument_out_of_domain - if `p_settings.id` is not 1 to 32,
+   * or the gear ratio is 0
+   * @throws hal::subscription_busy - if `p_interrupt` already has a
+   * subscriber
+   * @throws hal::timed_out - if the motor doesn't reply within the reply
+   * timeout
+   */
+  rmd_drc(hal::ref<hal::can_transceiver> p_transceiver [[clang::lifetimebound]],
+          hal::ref<hal::can_interrupt> p_interrupt [[clang::lifetimebound]],
+          hal::can_mask_filter& p_filter,
+          hal::ref<hal::steady_clock> p_clock [[clang::lifetimebound]],
+          hal::ref<hal::basic_lock> p_lock [[clang::lifetimebound]],
+          settings const& p_settings);
+
+  rmd_drc(rmd_drc const&) = delete;
+  rmd_drc& operator=(rmd_drc const&) = delete;
+  rmd_drc(rmd_drc&&) = delete;
+  rmd_drc& operator=(rmd_drc&&) = delete;
+  ~rmd_drc() = default;
+
+  /**
+   * @brief Spin the output shaft at a speed
+   *
+   * Returns once the command is sent, without waiting for its reply.
+   *
+   * @param p_speed - speed of the output shaft. Positive is clockwise,
+   * looking at the shaft. Rounded to the protocol's 0.01 degree per second
+   * steps at the motor shaft, and clamped to what the protocol can carry.
+   * @throws hal::timed_out - if the last command got no reply within the
+   * reply timeout. This command isn't sent then.
+   */
+  void velocity(hal::microdegrees_per_second p_speed);
+
+  /**
+   * @brief Move the output shaft to a position
+   *
+   * Returns once the command is sent, without waiting for its reply.
+   *
+   * @param p_position - position of the output shaft, measured from the
+   * motor's zero position. Rounded to the protocol's 0.01 degree steps at
+   * the motor shaft, and clamped to what the protocol can carry.
+   * @param p_max_speed - the fastest the output shaft may turn on the way.
+   * Its sign is ignored. Rounded to whole degrees per second at the motor
+   * shaft, and clamped to what the protocol can carry.
+   * @throws hal::timed_out - if the last command got no reply within the
+   * reply timeout. This command isn't sent then.
+   */
+  void position(hal::microdegrees p_position,
+                hal::microdegrees_per_second p_max_speed);
+
+  /**
+   * @brief Read part of the motor's state into `feedback()`
+   *
+   * Waits for the reply.
+   *
+   * @param p_read - what to read
+   * @throws hal::timed_out - if the last command or this request got no reply
+   * within the reply timeout
+   */
+  void request(read p_read);
+
+  /**
+   * @brief Send a command that changes the state of the whole motor
+   *
+   * Waits for the reply.
+   *
+   * @param p_command - the command to send
+   * @throws hal::timed_out - if the last command or this one got no reply
+   * within the reply timeout
+   */
+  void system_control(system p_command);
+
+  /**
+   * @brief The motor's state from its latest replies
+   *
+   * Safe to call while replies arrive. The copy is never a mix of two
+   * replies.
+   *
+   * @return feedback_t - a copy of the latest feedback
+   */
+  [[nodiscard]] feedback_t feedback() const;
+
+  /// @return hal::u16 - turns of the motor shaft per turn of the output shaft
+  [[nodiscard]] hal::u16 gear_ratio() const noexcept
+  {
+    return m_gear_ratio;
+  }
+
+private:
+  /// Decode a reply from the motor. Runs in interrupt context.
+  void callback(hal::can_message const& p_message) noexcept override;
+  /// Wait until the last command has its reply, then send this one. The lock
+  /// must be held.
+  void send(std::array<hal::byte, 8> const& p_payload);
+  /// Wait until the last command sent has its reply. The lock must be held.
+  void wait_for_reply();
+
+  hal::ref<hal::can_transceiver> m_transceiver;
+  hal::ref<hal::steady_clock> m_clock;
+  hal::ref<hal::basic_lock> m_lock;
+  hal::notifier m_notifier;
+  feedback_t m_feedback{};
+  hal::u64 m_deadline = 0;
+  hal::time_duration m_reply_timeout;
+  hal::u32 m_id;
+  hal::u16 m_gear_ratio;
+  /// Incremented before and after each update of `m_feedback` by the
+  /// interrupt, so an odd value means an update is in progress.
+  hal::u32 volatile m_sequence = 0;
+  /// The first byte of the reply the last command is waiting for, or 0 when
+  /// no command is in flight.
+  hal::byte volatile m_awaited_reply = 0;
+  /// Destroyed first, so the interrupt stops calling back before the rest of
+  /// the driver goes away.
+  hal::subscription m_subscription;
+};
+}  // namespace hal::actuator
