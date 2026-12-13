@@ -910,21 +910,22 @@ void rotation_sensor_test()
 
   "rotation_sensor scale fits the largest gear ratio"_test = []() {
     // Setup
+    constexpr auto largest_gear_ratio = std::numeric_limits<hal::u16>::max();
     bench b;
     rmd_drc drc(b.transceiver,
                 b.interrupt,
                 b.filter,
                 b.clock,
                 b.lock,
-                { .gear_ratio = 65'535 });
+                { .gear_ratio = largest_gear_ratio });
     rmd_drc::rotation_sensor sensor(drc);
 
     // Exercise
     auto const scale = sensor.scale();
 
     // Verify
-    // 36,000 * 65,535 = 2,359,260,000, under 2^32
-    expect(that % 2'359'260'000U == scale.counts);
+    // 36,000 counts per motor turn times 65,535 is 2,359,260,000, under 2^32
+    expect(that % (36'000U * largest_gear_ratio) == scale.counts);
     expect(that % 1U == scale.revolutions);
   };
 
