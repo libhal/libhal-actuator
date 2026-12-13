@@ -262,8 +262,9 @@ hal::i64 speed_magnitude(hal::microdegrees_per_second p_speed)
 {
   constexpr auto limit = static_cast<hal::i64>(hal::u64{ 1 } << 47U);
   auto const value = p_speed.numerical_value_in(p_speed.unit);
-  return (value < 0) ? std::min(limit, -std::max(value, -limit))
-                     : std::min(limit, value);
+  // Clamping first keeps the absolute value from overflowing.
+  auto const clamped = std::clamp(value, -limit, limit);
+  return std::abs(clamped);
 }
 }  // namespace
 
