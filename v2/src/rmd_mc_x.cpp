@@ -95,17 +95,16 @@ rmd_mc_x::rmd_mc_x(hal::ref<hal::can_transceiver> p_transceiver,
   , m_lock(p_lock)
   , m_reply_timeout(p_settings.reply_timeout)
   , m_command_id(command_base_id + p_settings.id)
-  , m_reply_id(reply_base_id + p_settings.id)
   , m_subscription(p_interrupt->on_receive(
       *this,
-      hal::can_receive_filter{ .id = m_reply_id, .mask = 0x1FFF'FFFF }))
+      hal::can_receive_filter{ .id = reply_id(), .mask = 0x1FFF'FFFF }))
 {
   if ((p_settings.id == 0) or (p_settings.id > highest_motor_id)) {
     throw hal::argument_out_of_domain(this);
   }
   // Reply IDs fit in 11 bits, so all 11 bits of the mask compare.
   constexpr hal::u16 every_bit = 0x7FF;
-  p_filter.allow(hal::can_mask{ .id = static_cast<hal::u16>(m_reply_id),
+  p_filter.allow(hal::can_mask{ .id = static_cast<hal::u16>(reply_id()),
                                 .mask = every_bit });
 
   request(read::status_1);
@@ -232,6 +231,11 @@ void rmd_mc_x::wait_for_reply()
        frequency);
     (void)operation.block_for(hal::time_duration(nanoseconds));
   }
+}
+
+hal::u32 rmd_mc_x::reply_id() const
+{
+  return m_command_id + (reply_base_id - command_base_id);
 }
 
 hal::i32 rmd_mc_x::feedback_t::raw_multi_turn_angle() const
@@ -368,7 +372,7 @@ bool rmd_mc_x::feedback_t::encoder_calibration_error() const
 void rmd_mc_x::callback(hal::can_message const& p_message) noexcept
 {
   if (p_message.extended or p_message.remote_request or
-      (p_message.length != 8) or (p_message.id != m_reply_id)) {
+      (p_message.length != 8) or (p_message.id != reply_id())) {
     return;
   }
 

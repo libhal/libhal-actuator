@@ -305,6 +305,8 @@ private:
   void send(std::array<hal::byte, 8> const& p_payload);
   /// Wait until the last command sent has its reply. The lock must be held.
   void wait_for_reply();
+  /// The CAN ID the motor replies from
+  [[nodiscard]] hal::u32 reply_id() const;
 
   hal::ref<hal::can_transceiver> m_transceiver;
   hal::ref<hal::steady_clock> m_clock;
@@ -314,7 +316,6 @@ private:
   hal::u64 m_deadline = 0;
   hal::time_duration m_reply_timeout;
   hal::u32 m_command_id;
-  hal::u32 m_reply_id;
   /// Incremented before and after each update of `m_feedback` by the
   /// interrupt, so an odd value means an update is in progress.
   hal::u32 volatile m_sequence = 0;
