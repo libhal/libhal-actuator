@@ -351,7 +351,7 @@ namespace {
 /// keeps `max speed * power` in 64 bits.
 hal::i64 speed_magnitude(hal::microdegrees_per_second p_speed)
 {
-  constexpr hal::i64 limit = 140'737'488'355'328;
+  constexpr auto limit = static_cast<hal::i64>(hal::u64{ 1 } << 47U);
   auto const value = p_speed.numerical_value_in(p_speed.unit);
   return (value < 0) ? std::min(limit, -std::max(value, -limit))
                      : std::min(limit, value);
