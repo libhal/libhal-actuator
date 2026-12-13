@@ -654,14 +654,19 @@ void velocity_servo_test()
     // Verify
     using hal::microdegrees;
     using hal::microdegrees_per_second;
-    // 65,535 dps / 6 = 10,922.5 dps, rounded down
-    expect(velocity.max == microdegrees_per_second{
-                             10'922'500'000, microdegrees_per_second::unit });
-    // 2^31 - 1 steps of 0.01 degrees / 6, rounded toward the middle
-    expect(position.max ==
-           microdegrees{ 3'579'139'411'666, microdegrees::unit });
-    expect(position.min ==
-           microdegrees{ -3'579'139'413'333, microdegrees::unit });
+    // The largest speed limit, 65,535 dps, over the gear ratio
+    constexpr hal::i64 max_speed =
+      (hal::i64{ std::numeric_limits<hal::u16>::max() } * 1'000'000) / 6;
+    // The largest and smallest positions, in 0.01 degree steps, over the gear
+    // ratio. Dividing rounds toward zero, so both stay inside the range.
+    constexpr hal::i64 max_position =
+      (hal::i64{ std::numeric_limits<hal::i32>::max() } * 10'000) / 6;
+    constexpr hal::i64 min_position =
+      (hal::i64{ std::numeric_limits<hal::i32>::min() } * 10'000) / 6;
+    expect(velocity.max ==
+           microdegrees_per_second{ max_speed, microdegrees_per_second::unit });
+    expect(position.max == microdegrees{ max_position, microdegrees::unit });
+    expect(position.min == microdegrees{ min_position, microdegrees::unit });
   };
 
   "velocity_servo rejects speeds above its range"_test = []() {
@@ -674,16 +679,18 @@ void velocity_servo_test()
                 b.lock,
                 { .gear_ratio = 6 });
     servo motor(drc, { .velocity = 60 * deg / s });
+    // The range's max: the largest speed limit, 65,535 dps, over the gear ratio
+    constexpr hal::i64 max_speed =
+      (hal::i64{ std::numeric_limits<hal::u16>::max() } * 1'000'000) / 6;
 
     // Exercise + Verify
-    // The range's max is 10,922.5 dps.
     expect(throws<hal::operation_not_supported>([&motor]() {
       motor.configure(
-        { .velocity = { 10'922'500'001, hal::microdegrees_per_second::unit } });
+        { .velocity = { max_speed + 1, hal::microdegrees_per_second::unit } });
     }));
     expect(throws<hal::operation_not_supported>([&drc]() {
       servo other(drc,
-                  { .velocity = { -10'922'500'001,
+                  { .velocity = { -(max_speed + 1),
                                   hal::microdegrees_per_second::unit } });
     }));
     expect(throws<hal::operation_not_supported>([&motor]() {
@@ -691,8 +698,8 @@ void velocity_servo_test()
                                       hal::microdegrees_per_second::unit } });
     }));
     expect(nothrow([&motor]() {
-      motor.configure({ .velocity = { -10'922'500'000,
-                                      hal::microdegrees_per_second::unit } });
+      motor.configure(
+        { .velocity = { -max_speed, hal::microdegrees_per_second::unit } });
     }));
   };
 
