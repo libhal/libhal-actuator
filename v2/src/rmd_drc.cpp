@@ -187,8 +187,10 @@ void rmd_drc::position(hal::microdegrees p_position,
   // absolute value can't overflow.
   auto const max_speed = to_motor_steps<hal::i64, speed_step>(
     p_max_speed.numerical_value_in(p_max_speed.unit), *this);
-  auto const max_speed_bits = static_cast<hal::u16>(std::min<hal::i64>(
-    std::abs(max_speed), std::numeric_limits<hal::u16>::max()));
+  auto const max_speed_magnitude = std::abs(max_speed);
+  constexpr hal::i64 max_speed_limit = std::numeric_limits<hal::u16>::max();
+  auto const max_speed_bits =
+    static_cast<hal::u16>(std::min(max_speed_magnitude, max_speed_limit));
   auto const position_bits = static_cast<hal::u32>(position);
 
   std::lock_guard const hold(*m_lock);
@@ -272,14 +274,17 @@ void rmd_drc::wait_for_reply()
       m_awaited_reply = 0;
       throw hal::timed_out(this);
     }
-    // Sleep for the rest of the time, rounded up. Waking for any other
-    // reason just goes around the loop again.
+    // Sleep for the rest of the time, rounded up to a whole nanosecond.
+    // Waking for any other reason just goes around the loop again.
     auto const ticks = m_deadline - now;
+    auto const whole_seconds = ticks / frequency;
+    auto const leftover_ticks = ticks % frequency;
+    // Adding frequency - 1 before dividing rounds up.
+    auto const leftover_nanoseconds =
+      ((leftover_ticks * nanoseconds_per_second) + (frequency - 1)) / frequency;
     auto const nanoseconds =
-      ((ticks / frequency) * nanoseconds_per_second) +
-      ((((ticks % frequency) * nanoseconds_per_second) + frequency - 1) /
-       frequency);
-    (void)operation.block_for(hal::time_duration(nanoseconds));
+      (whole_seconds * nanoseconds_per_second) + leftover_nanoseconds;
+    std::ignore = operation.block_for(hal::time_duration(nanoseconds));
   }
 }
 
@@ -366,8 +371,9 @@ hal::i64 speed_magnitude(hal::microdegrees_per_second p_speed)
 {
   constexpr auto limit = static_cast<hal::i64>(hal::u64{ 1 } << 47U);
   auto const value = p_speed.numerical_value_in(p_speed.unit);
-  return (value < 0) ? std::min(limit, -std::max(value, -limit))
-                     : std::min(limit, value);
+  // Clamping first keeps the absolute value from overflowing.
+  auto const clamped = std::clamp(value, -limit, limit);
+  return std::abs(clamped);
 }
 }  // namespace
 
