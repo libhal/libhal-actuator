@@ -134,11 +134,14 @@ void rmd_mc_x::position(hal::microdegrees p_position,
 {
   auto const position = to_steps<hal::i32, angle_step>(
     p_position.numerical_value_in(p_position.unit));
-  // Converting to i32 first keeps the absolute value from overflowing.
+  // The speed limit is unsigned, so the sign is dropped. Clamping to i32
+  // first keeps the absolute value from overflowing.
   auto const max_speed = to_steps<hal::i32, speed_step>(
     p_max_speed.numerical_value_in(p_max_speed.unit));
-  auto const max_speed_bits = static_cast<hal::u16>(std::min<hal::i64>(
-    std::abs(hal::i64{ max_speed }), std::numeric_limits<hal::u16>::max()));
+  auto const max_speed_magnitude = std::abs(hal::i64{ max_speed });
+  constexpr hal::i64 max_speed_limit = std::numeric_limits<hal::u16>::max();
+  auto const max_speed_bits =
+    static_cast<hal::u16>(std::min(max_speed_magnitude, max_speed_limit));
   auto const position_bits = static_cast<hal::u32>(position);
 
   std::lock_guard const hold(*m_lock);
@@ -222,14 +225,17 @@ void rmd_mc_x::wait_for_reply()
       m_awaited_reply = 0;
       throw hal::timed_out(this);
     }
-    // Sleep for the rest of the time, rounded up. Waking for any other
-    // reason just goes around the loop again.
+    // Sleep for the rest of the time, rounded up to a whole nanosecond.
+    // Waking for any other reason just goes around the loop again.
     auto const ticks = m_deadline - now;
+    auto const whole_seconds = ticks / frequency;
+    auto const leftover_ticks = ticks % frequency;
+    // Adding frequency - 1 before dividing rounds up.
+    auto const leftover_nanoseconds =
+      ((leftover_ticks * nanoseconds_per_second) + (frequency - 1)) / frequency;
     auto const nanoseconds =
-      ((ticks / frequency) * nanoseconds_per_second) +
-      ((((ticks % frequency) * nanoseconds_per_second) + frequency - 1) /
-       frequency);
-    (void)operation.block_for(hal::time_duration(nanoseconds));
+      (whole_seconds * nanoseconds_per_second) + leftover_nanoseconds;
+    std::ignore = operation.block_for(hal::time_duration(nanoseconds));
   }
 }
 
