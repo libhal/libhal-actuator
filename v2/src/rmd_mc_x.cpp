@@ -277,6 +277,44 @@ void rmd_mc_x::motor::driver_power(hal::spercent16 p_power)
   m_mc_x->velocity({ speed, hal::microdegrees_per_second::unit });
 }
 
+rmd_mc_x::velocity_motor::velocity_motor(
+  hal::ref<rmd_mc_x> p_mc_x,
+  hal::microdegrees_per_second p_max_velocity)
+  : m_mc_x(p_mc_x)
+  // A speed command is signed 32-bit, 0.01 dps steps.
+  , m_max_velocity{ std::min(speed_magnitude(p_max_velocity),
+                             std::numeric_limits<hal::i32>::max() *
+                               speed_command_step.numerical_value_in(
+                                 speed_command_step.unit)),
+                    hal::microdegrees_per_second::unit }
+{
+}
+
+void rmd_mc_x::velocity_motor::driver_enable(bool p_state)
+{
+  // The motor runs again on its next control command.
+  if (not p_state) {
+    m_mc_x->system_control(system::off);
+  }
+}
+
+void rmd_mc_x::velocity_motor::driver_velocity(
+  hal::microdegrees_per_second p_velocity)
+{
+  m_mc_x->velocity(std::clamp(p_velocity, -m_max_velocity, m_max_velocity));
+}
+
+hal::velocity_motor::status_t rmd_mc_x::velocity_motor::driver_status()
+{
+  m_mc_x->request(read::status_2);
+  return { .velocity = m_mc_x->feedback().speed() };
+}
+
+hal::velocity_motor::range_t rmd_mc_x::velocity_motor::driver_velocity_range()
+{
+  return { .max = m_max_velocity };
+}
+
 rmd_mc_x::rotation_sensor::rotation_sensor(hal::ref<rmd_mc_x> p_mc_x)
   : m_mc_x(p_mc_x)
 {

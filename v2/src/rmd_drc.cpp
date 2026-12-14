@@ -386,6 +386,43 @@ void rmd_drc::motor::driver_power(hal::spercent16 p_power)
   m_drc->velocity({ speed, hal::microdegrees_per_second::unit });
 }
 
+rmd_drc::velocity_motor::velocity_motor(
+  hal::ref<rmd_drc> p_drc,
+  hal::microdegrees_per_second p_max_velocity)
+  : m_drc(p_drc)
+  // A speed command is signed 32-bit, 0.01 dps steps at the motor shaft.
+  // Rounding down keeps the top speed inside it.
+  , m_max_velocity{ std::min(
+                      speed_magnitude(p_max_velocity),
+                      to_output_units<hal::rounding::floor, speed_command_step>(
+                        { .steps = std::numeric_limits<hal::i32>::max(),
+                          .gear_ratio = p_drc->gear_ratio() })),
+                    hal::microdegrees_per_second::unit }
+{
+}
+
+void rmd_drc::velocity_motor::driver_enable(bool p_state)
+{
+  m_drc->system_control(p_state ? system::running : system::off);
+}
+
+void rmd_drc::velocity_motor::driver_velocity(
+  hal::microdegrees_per_second p_velocity)
+{
+  m_drc->velocity(std::clamp(p_velocity, -m_max_velocity, m_max_velocity));
+}
+
+hal::velocity_motor::status_t rmd_drc::velocity_motor::driver_status()
+{
+  m_drc->request(read::status_2);
+  return { .velocity = m_drc->feedback().speed() };
+}
+
+hal::velocity_motor::range_t rmd_drc::velocity_motor::driver_velocity_range()
+{
+  return { .max = m_max_velocity };
+}
+
 hal::i64 rmd_drc::feedback_t::raw_multi_turn_angle() const
 {
   // A signed 56-bit value in all 7 bytes, least significant first. Placing

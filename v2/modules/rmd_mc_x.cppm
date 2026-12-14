@@ -375,6 +375,44 @@ public:
   };
 
   /**
+   * @brief An RMD MC-X motor as a `hal::velocity_motor`
+   *
+   * `velocity()` returns once the command is sent, without waiting for its
+   * reply. `status()` requests the speed from the motor and waits for the
+   * reply. Every speed is at the output shaft.
+   *
+   * `enable(false)` turns the motor off. It runs again on the next velocity
+   * command, so `enable(true)` sends nothing.
+   */
+  class velocity_motor final : public hal::velocity_motor
+  {
+  public:
+    /**
+     * @brief Control a motor by velocity
+     *
+     * @param p_mc_x - the motor. It must outlive this object.
+     * @param p_max_velocity - the motor's top speed at the output shaft, which
+     * `velocity_range()` reports and faster commands saturate at. Its sign is
+     * ignored. A speed above what a speed command can carry is lowered to it.
+     */
+    velocity_motor(hal::ref<rmd_mc_x> p_mc_x [[clang::lifetimebound]],
+                   hal::microdegrees_per_second p_max_velocity);
+    velocity_motor(velocity_motor const&) = delete;
+    velocity_motor& operator=(velocity_motor const&) = delete;
+    velocity_motor(velocity_motor&&) = delete;
+    velocity_motor& operator=(velocity_motor&&) = delete;
+
+  private:
+    void driver_enable(bool p_state) override;
+    void driver_velocity(hal::microdegrees_per_second p_velocity) override;
+    status_t driver_status() override;
+    range_t driver_velocity_range() override;
+
+    hal::ref<rmd_mc_x> m_mc_x;
+    hal::microdegrees_per_second m_max_velocity;
+  };
+
+  /**
    * @brief An RMD MC-X motor's multi-turn angle as a `hal::rotation_sensor`
    *
    * An infinite, absolute sensor. `read()` returns the output shaft's angle
