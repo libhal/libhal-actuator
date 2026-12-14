@@ -261,6 +261,18 @@ hal::i64 speed_magnitude(hal::microdegrees_per_second p_speed)
   auto const clamped = std::clamp(value, -limit, limit);
   return std::abs(clamped);
 }
+
+/// A velocity_motor's top speed: `p_max_velocity`'s magnitude, capped at the
+/// fastest speed command. Commands are signed 32-bit, 0.01 dps steps.
+hal::microdegrees_per_second top_velocity(
+  hal::microdegrees_per_second p_max_velocity)
+{
+  constexpr hal::microdegrees_per_second command_limit =
+    std::numeric_limits<hal::i32>::max() * speed_command_step;
+  return { std::min(speed_magnitude(p_max_velocity),
+                    command_limit.numerical_value_in(command_limit.unit)),
+           hal::microdegrees_per_second::unit };
+}
 }  // namespace
 
 rmd_mc_x::motor::motor(hal::ref<rmd_mc_x> p_mc_x,
@@ -281,12 +293,7 @@ rmd_mc_x::velocity_motor::velocity_motor(
   hal::ref<rmd_mc_x> p_mc_x,
   hal::microdegrees_per_second p_max_velocity)
   : m_mc_x(p_mc_x)
-  // A speed command is signed 32-bit, 0.01 dps steps.
-  , m_max_velocity{ std::min(speed_magnitude(p_max_velocity),
-                             std::numeric_limits<hal::i32>::max() *
-                               speed_command_step.numerical_value_in(
-                                 speed_command_step.unit)),
-                    hal::microdegrees_per_second::unit }
+  , m_max_velocity(top_velocity(p_max_velocity))
 {
 }
 
