@@ -261,6 +261,18 @@ hal::i64 speed_magnitude(hal::microdegrees_per_second p_speed)
   auto const clamped = std::clamp(value, -limit, limit);
   return std::abs(clamped);
 }
+
+/// A velocity_motor's top speed: `p_max_velocity`'s magnitude, capped at the
+/// fastest speed command. Commands are signed 32-bit, 0.01 dps steps.
+hal::microdegrees_per_second top_velocity(
+  hal::microdegrees_per_second p_max_velocity)
+{
+  constexpr hal::microdegrees_per_second command_limit =
+    std::numeric_limits<hal::i32>::max() * speed_command_step;
+  return { std::min(speed_magnitude(p_max_velocity),
+                    command_limit.numerical_value_in(command_limit.unit)),
+           hal::microdegrees_per_second::unit };
+}
 }  // namespace
 
 rmd_mc_x::motor::motor(hal::ref<rmd_mc_x> p_mc_x,
@@ -275,6 +287,39 @@ void rmd_mc_x::motor::driver_power(hal::spercent16 p_power)
   auto const speed = hal::divide<hal::rounding::round, hal::spercent16::full>(
     m_max_speed * p_power.value());
   m_mc_x->velocity({ speed, hal::microdegrees_per_second::unit });
+}
+
+rmd_mc_x::velocity_motor::velocity_motor(
+  hal::ref<rmd_mc_x> p_mc_x,
+  hal::microdegrees_per_second p_max_velocity)
+  : m_mc_x(p_mc_x)
+  , m_max_velocity(top_velocity(p_max_velocity))
+{
+}
+
+void rmd_mc_x::velocity_motor::driver_enable(bool p_state)
+{
+  // The motor runs again on its next control command.
+  if (not p_state) {
+    m_mc_x->system_control(system::off);
+  }
+}
+
+void rmd_mc_x::velocity_motor::driver_velocity(
+  hal::microdegrees_per_second p_velocity)
+{
+  m_mc_x->velocity(std::clamp(p_velocity, -m_max_velocity, m_max_velocity));
+}
+
+hal::velocity_motor::status_t rmd_mc_x::velocity_motor::driver_status()
+{
+  m_mc_x->request(read::status_2);
+  return { .velocity = m_mc_x->feedback().speed() };
+}
+
+hal::velocity_motor::range_t rmd_mc_x::velocity_motor::driver_velocity_range()
+{
+  return { .max = m_max_velocity };
 }
 
 rmd_mc_x::rotation_sensor::rotation_sensor(hal::ref<rmd_mc_x> p_mc_x)

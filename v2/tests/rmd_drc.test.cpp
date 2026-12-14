@@ -942,6 +942,127 @@ void motor_test()
   };
 }
 
+void velocity_motor_test()
+{
+  using namespace boost::ut;
+  using bytes = std::array<hal::byte, 8>;
+
+  // The speed command's 0.01 dps value, from bytes 4 to 7
+  auto const speed_of = [](hal::can_message const& p_message) {
+    auto const& data = p_message.payload;
+    return static_cast<hal::i32>(
+      hal::u32{ data[4] } | (hal::u32{ data[5] } << 8U) |
+      (hal::u32{ data[6] } << 16U) | (hal::u32{ data[7] } << 24U));
+  };
+
+  "velocity_motor sends a speed command"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    rmd_drc::velocity_motor motor(drc, 120 * deg / s);
+
+    // Exercise
+    motor.velocity(60 * deg / s);
+    motor.velocity(-30 * deg / s);
+
+    // Verify
+    // 60 dps * 6 * 100 steps per dps = 36,000 = 0x8CA0
+    expect(that % 4 == b.transceiver.sent.size());
+    expect(bytes{ 0xA2, 0, 0, 0, 0xA0, 0x8C, 0x00, 0x00 } ==
+           bytes_of(b.transceiver.sent[2]));
+    expect(that % -18'000 == speed_of(b.transceiver.sent[3]));
+  };
+
+  "velocity_motor saturates at its max velocity"_test = [&speed_of]() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    rmd_drc::velocity_motor motor(drc, -60 * deg / s);
+
+    // Exercise
+    motor.velocity(1'000 * deg / s);
+    auto const forward = speed_of(b.transceiver.sent.back());
+    motor.velocity(-1'000 * deg / s);
+    auto const backward = speed_of(b.transceiver.sent.back());
+
+    // Verify: the max velocity's sign is ignored
+    expect(60 * deg / s == motor.velocity_range().max);
+    expect(that % 36'000 == forward);
+    expect(that % -36'000 == backward);
+  };
+
+  "velocity_motor range stops at what a speed command can carry"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+
+    // Exercise
+    rmd_drc::velocity_motor motor(drc, hal::i64{ 1'000'000'000 } * deg / s);
+    auto const max = motor.velocity_range().max;
+
+    // Verify
+    // 2,147,483,647 steps of 10,000 udps at the motor, / 6, rounded down
+    expect(that % 3'579'139'411'666 ==
+           max.numerical_value_in(hal::microdegrees_per_second::unit));
+  };
+
+  "velocity_motor reads the output shaft's speed"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver,
+                b.interrupt,
+                b.filter,
+                b.clock,
+                b.lock,
+                { .gear_ratio = 6 });
+    rmd_drc::velocity_motor motor(drc, 120 * deg / s);
+    // -360 dps at the motor = -60 dps at the output
+    b.transceiver.respond = [](bytes& p_reply) {
+      p_reply = { 0x9C, 30, 0, 0, 0x98, 0xFE, 0, 0 };
+    };
+
+    // Exercise
+    auto const status = motor.status();
+
+    // Verify
+    expect(that % 0x9C == b.transceiver.sent.back().payload[0]);
+    expect(-60 * deg / s == status.velocity);
+  };
+
+  "velocity_motor enable() turns the motor off and back on"_test = []() {
+    // Setup
+    bench b;
+    rmd_drc drc(b.transceiver, b.interrupt, b.filter, b.clock, b.lock, {});
+    rmd_drc::velocity_motor motor(drc, 60 * deg / s);
+
+    // Exercise
+    motor.enable(false);
+    motor.enable(true);
+
+    // Verify
+    expect(that % 4 == b.transceiver.sent.size());
+    expect(bytes{ 0x80, 0, 0, 0, 0, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[2]));
+    expect(bytes{ 0x88, 0, 0, 0, 0, 0, 0, 0 } ==
+           bytes_of(b.transceiver.sent[3]));
+  };
+}
+
 void rotation_sensor_test()
 {
   using namespace boost::ut;
@@ -1123,6 +1244,7 @@ int main()
   rmd_drc_test();
   velocity_servo_test();
   motor_test();
+  velocity_motor_test();
   rotation_sensor_test();
   sensors_test();
 }
