@@ -41,7 +41,7 @@ class demos(ConanFile):
         self.requires("libhal-util/[>=6.0.0-alpha.18 <7, include_prerelease]")
         self.requires("libexcept/[>=0.1.14 <0.2]")
         self.requires(
-            "libhal-arm-mcu/[>=2.0.0-alpha.6 <3, include_prerelease]")
+            "libhal-arm-mcu/[>=2.0.0-alpha.11 <3, include_prerelease]")
 
     def generate(self):
         tc = CMakeToolchain(self)

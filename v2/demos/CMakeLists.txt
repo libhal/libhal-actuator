@@ -50,6 +50,7 @@ target_compile_features(startup_code PUBLIC cxx_std_23)
 libhal_apply_compile_options(startup_code)
 
 set(DEMOS
+    dynamixel
     rc_servo
     rmd_drc
     rmd_mc_x

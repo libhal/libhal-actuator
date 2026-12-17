@@ -61,16 +61,25 @@ hal::pwm16_channel servo_pwm()
   return timer3()->channel<hal::stm32f1::timer3::pb1>();
 }
 
+hal::static_ref<hal::serial> servo_serial()
+{
+  using mp_units::si::unit_symbols::Hz;
+  static std::array<hal::byte, 64> receive_buffer{};
+  // TX on PA2 and RX on PA3
+  static hal::stm32f1::usart usart2(hal::stm32f1::peripheral::usart2,
+                                    receive_buffer,
+                                    { .baud_rate = 57'600 * Hz });
+  return usart2;
+}
+
 namespace {
 hal::static_ref<hal::stm32f1::can> can_device()
 {
   static hal::no_op_lock lock;
-  static std::array<hal::can_message, 16> receive_buffer{};
   // PB8/PB9: the CAN pins on the MicroMod connector. 1 Mbit/s is the RMD
   // motors' default.
   static hal::stm32f1::can can1(
     lock,
-    receive_buffer,
     { .pins = hal::stm32f1::can_pins::pb9_pb8,
       .baud_rate = 1'000'000 * mp_units::si::hertz });
   return can1;
@@ -79,7 +88,10 @@ hal::static_ref<hal::stm32f1::can> can_device()
 
 hal::static_ref<hal::can_transceiver> can_transceiver()
 {
-  return can_device();
+  static std::array<hal::can_message, 16> receive_buffer{};
+  static hal::stm32f1::can::transceiver transceiver(can_device(),
+                                                    receive_buffer);
+  return transceiver;
 }
 
 hal::static_ref<hal::can_interrupt> can_interrupt()

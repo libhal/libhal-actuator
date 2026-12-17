@@ -27,10 +27,12 @@ libhal_project_init()
 libhal_add_library(actuator
     MODULES
         modules/hal.actuator.cppm
+        modules/dynamixel.cppm
         modules/rc_servo.cppm
         modules/rmd_drc.cppm
         modules/rmd_mc_x.cppm
     SOURCES
+        src/dynamixel.cpp
         src/rc_servo.cpp
         src/rmd_drc.cpp
         src/rmd_mc_x.cpp
@@ -46,6 +48,7 @@ libhal_apply_compile_options(actuator)
 libhal_install_library(actuator NAMESPACE libhal PACKAGE_NAME libhal-actuator)
 libhal_add_tests(actuator
     TEST_NAMES
+        dynamixel
         rc_servo
         rmd_drc
         rmd_mc_x
