@@ -95,7 +95,7 @@ void application()
 
       if (servo.error().overload()) {
         hal::write(*console, "[dynamixel] overload, restoring the torque\n");
-        servo.torque_limit(1.0f);
+        velocity_servo.enable(true);
       }
       hal::sleep_for(1s);
     }

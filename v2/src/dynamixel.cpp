@@ -44,6 +44,7 @@ enum class address : hal::byte
   model_number = 0,
   cw_angle_limit = 6,
   ccw_angle_limit = 8,
+  max_torque = 14,
   torque_enable = 24,
   led = 25,
   goal_position = 30,
@@ -285,9 +286,9 @@ dynamixel::servo::servo(hal::ref<dynamixel> p_bus, hal::u8 p_id)
     throw hal::argument_out_of_domain(this);
   }
 
-  // From the model number to the end of the counterclockwise angle limit
+  // From the model number to the end of the maximum torque
   constexpr auto first = hal::value(address::model_number);
-  constexpr auto last = hal::value(address::ccw_angle_limit) + 1;
+  constexpr auto last = hal::value(address::max_torque) + 1;
   std::array<hal::byte, (last - first) + 1> table{};
   read(first, table);
   auto const model_number = u16_at(table, 0);
@@ -303,6 +304,8 @@ dynamixel::servo::servo(hal::ref<dynamixel> p_bus, hal::u8 p_id)
     u16_at(table, hal::value(address::ccw_angle_limit) - first);
   m_min_position = std::min(clockwise_limit, counterclockwise_limit);
   m_max_position = std::max(clockwise_limit, counterclockwise_limit);
+  // The servo's torque limit starts at its maximum torque at power-on.
+  m_torque_limit = u16_at(table, hal::value(address::max_torque) - first);
 }
 
 hal::u8 dynamixel::servo::id() const
@@ -383,10 +386,11 @@ void dynamixel::servo::torque_enable(bool p_enable)
 void dynamixel::servo::torque_limit(hal::upercent16 p_limit)
 {
   constexpr hal::u32 highest_limit = 1'023;
-  auto const limit = hal::divide<hal::rounding::round, hal::upercent16::full>(
-    hal::u32{ p_limit.value() } * highest_limit);
-  write(hal::value(address::torque_limit),
-        bytes_of(static_cast<hal::u16>(limit)));
+  auto const limit = static_cast<hal::u16>(
+    hal::divide<hal::rounding::round, hal::upercent16::full>(
+      hal::u32{ p_limit.value() } * highest_limit));
+  write(hal::value(address::torque_limit), bytes_of(limit));
+  m_torque_limit = limit;
 }
 
 void dynamixel::servo::led(bool p_on)
@@ -491,12 +495,31 @@ dynamixel::servo::velocity_servo::velocity_servo(
 {
   // The speed goes first, so the servo never moves at an older one.
   m_servo->moving_speed(p_settings.velocity);
-  m_servo->torque_enable(p_torque == torque::on);
+  if (p_torque == torque::on) {
+    turn_on();
+  }
+}
+
+void dynamixel::servo::velocity_servo::turn_on()
+{
+  // An alarm, such as an overload, sets the torque limit to 0, and the servo
+  // has no torque until it's changed.
+  std::array<hal::byte, 2> limit{};
+  m_servo->read(hal::value(address::torque_limit), limit);
+  if (u16_at(limit, 0) == 0) {
+    m_servo->write(hal::value(address::torque_limit),
+                   bytes_of(m_servo->m_torque_limit));
+  }
+  m_servo->torque_enable(true);
 }
 
 void dynamixel::servo::velocity_servo::driver_enable(bool p_state)
 {
-  m_servo->torque_enable(p_state);
+  if (p_state) {
+    turn_on();
+  } else {
+    m_servo->torque_enable(false);
+  }
 }
 
 void dynamixel::servo::velocity_servo::driver_position(

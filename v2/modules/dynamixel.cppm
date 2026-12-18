@@ -153,7 +153,8 @@ private:
  * @brief One servo on a Dynamixel bus
  *
  * Supports the RX-64 and the MX-64 with Protocol 1.0 firmware, in joint
- * mode. The constructor reads the servo's model number and angle limits.
+ * mode. The constructor reads the servo's model number, angle limits and
+ * maximum torque.
  *
  * # Units
  *
@@ -236,7 +237,7 @@ public:
   /**
    * @brief Connect to the servo at an ID
    *
-   * Reads the model number and the angle limits.
+   * Reads the model number, the angle limits and the maximum torque.
    *
    * @param p_bus - the bus the servo is on. It must outlive the servo.
    * @param p_id - the servo's ID, from 0 to 253
@@ -442,8 +443,11 @@ public:
    *   `position_range()` reports.
    * - `configure()` sends the speed to the servo right away, so it also
    *   changes the speed of a move in progress.
-   * - `enable()` turns the servo's torque on or off. It doesn't restore the
-   *   torque after an overload: use `servo::torque_limit()` for that.
+   * - `enable(false)` turns the torque off, so the horn turns freely.
+   * - `enable(true)` turns the torque on. If an overload or another alarm set
+   *   the servo's torque limit to 0, it first restores the limit last set with
+   *   `servo::torque_limit()`, or the servo's maximum torque if none was. The
+   *   servo stops again if the cause is still there.
    *
    * Usage:
    *
@@ -457,10 +461,13 @@ public:
   class velocity_servo final : public hal::velocity_servo
   {
   public:
-    /// Whether the motor's torque is on once the servo is constructed
+    /// What the constructor does with the motor's torque
     enum class torque : hal::u8
     {
-      off,
+      /// Leave the torque as it is: off after the servo powers on, but maybe
+      /// still on if only the microcontroller was reset
+      unchanged,
+      /// Turn the torque on, as `enable(true)` does
       on,
     };
 
@@ -469,18 +476,19 @@ public:
      *
      * Sends the speed, then turns the torque on.
      *
-     * To start with the horn turning freely, pass `torque::off`, and call
+     * To decide when the torque turns on, pass `torque::unchanged`, then call
      * `enable(true)` when the servo should hold its position:
      *
      * ```cpp
+     * using torque = velocity_servo::torque;
      * velocity_servo wrist_servo(
-     *   wrist, { .velocity = 10 * rev / min }, velocity_servo::torque::off);
+     *   wrist, { .velocity = 10 * rev / min }, torque::unchanged);
      * ```
      *
      * @param p_servo - the servo. It must outlive this object.
      * @param p_settings - the speed of position moves. Its sign is ignored.
      * Speeds above `velocity_range().max` saturate at it.
-     * @param p_torque - whether to turn the torque on or off
+     * @param p_torque - whether to turn the torque on or leave it as it is
      * @throws hal::timed_out - if the servo doesn't answer within the reply
      * timeout
      * @throws hal::io_error - if an instruction or its answer was corrupted
@@ -504,6 +512,9 @@ public:
     status_t driver_status() override;
     range_t driver_velocity_range() override;
 
+    /// Turn the torque on, restoring the torque limit if an alarm cleared it
+    void turn_on();
+
     hal::ref<servo> m_servo;
   };
 
@@ -522,6 +533,9 @@ private:
   /// The angle limits, in position steps
   hal::u16 m_min_position = 0;
   hal::u16 m_max_position = 0;
+  /// The torque limit to restore after an alarm: the last one set, or the
+  /// servo's maximum torque
+  hal::u16 m_torque_limit = 0;
   hal::u8 m_id;
   hal::byte m_error = 0;
 };

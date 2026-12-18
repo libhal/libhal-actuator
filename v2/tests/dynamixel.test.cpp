@@ -189,6 +189,9 @@ struct fake_servo
     set_u16(0, p_model_number);
     set_u16(6, p_min);
     set_u16(8, p_max);
+    // The torque limit starts at the maximum torque.
+    set_u16(14, 1'023);
+    set_u16(34, 1'023);
   }
 
   void set_u16(hal::usize p_address, hal::u16 p_value)
@@ -274,7 +277,7 @@ void dynamixel_test()
 {
   using namespace boost::ut;
 
-  "servo() reads the model number and angle limits"_test = []() {
+  "servo() reads the model, angle limits and maximum torque"_test = []() {
     // Setup
     bench b(64, 205, 819);
 
@@ -282,7 +285,7 @@ void dynamixel_test()
     dynamixel::servo servo(b.bus, 1);
 
     // Verify
-    expect(packet(1, read_instruction, { 0, 10 }) == b.serial.sent);
+    expect(packet(1, read_instruction, { 0, 16 }) == b.serial.sent);
     expect(dynamixel::servo::model_t::rx_64 == servo.model());
     expect(that % 1 == servo.id());
     auto const limits = servo.angle_limits();
@@ -642,32 +645,82 @@ void velocity_servo_test()
     velocity_servo wrist(servo, { .velocity = 60 * rev / min });
 
     // Verify: 60 rpm is 541 steps of 0.111 rpm, 0x021D
-    expect(that % 2 == b.serial.writes.size());
+    expect(that % 3 == b.serial.writes.size());
     expect(packet(1, write_instruction, { 32, 0x1D, 0x02 }) ==
            b.serial.writes[0]);
-    expect(packet(1, write_instruction, { 24, 1 }) == b.serial.writes[1]);
+    expect(packet(1, read_instruction, { 34, 2 }) == b.serial.writes[1]);
+    expect(packet(1, write_instruction, { 24, 1 }) == b.serial.writes[2]);
   };
 
-  "velocity_servo() can start with the torque off"_test = []() {
-    // Setup: the torque is still on from before, as after a microcontroller
-    // reset
+  "velocity_servo() can leave the torque as it is"_test = []() {
+    for (hal::byte const torque : { 0, 1 }) {
+      // Setup
+      bench b;
+      b.servo.table[24] = torque;
+      dynamixel::servo servo(b.bus, 1);
+      b.serial.writes.clear();
+
+      // Exercise
+      velocity_servo wrist(servo,
+                           { .velocity = 60 * rev / min },
+                           velocity_servo::torque::unchanged);
+
+      // Verify: only the speed was sent
+      expect(that % 1 == b.serial.writes.size());
+      expect(that % 541 == b.servo.u16_at(32));
+      expect(that % torque == b.servo.table[24]);
+
+      // Exercise
+      wrist.enable(true);
+
+      // Verify
+      expect(that % 1 == b.servo.table[24]);
+    }
+  };
+
+  "velocity_servo::enable(true) restores the last torque limit"_test = []() {
+    // Setup
     bench b;
-    b.servo.table[24] = 1;
     dynamixel::servo servo(b.bus, 1);
-
-    // Exercise
-    velocity_servo wrist(
-      servo, { .velocity = 60 * rev / min }, velocity_servo::torque::off);
-
-    // Verify
-    expect(that % 0 == b.servo.table[24]);
-    expect(that % 541 == b.servo.u16_at(32));
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+    servo.torque_limit(hal::upercent16(32'768));
+    // An overload sets the torque limit to 0
+    b.servo.set_u16(34, 0);
 
     // Exercise
     wrist.enable(true);
 
     // Verify
+    expect(that % 512 == b.servo.u16_at(34));
     expect(that % 1 == b.servo.table[24]);
+  };
+
+  "velocity_servo::enable(true) restores the maximum torque"_test = []() {
+    // Setup: the application never set a limit
+    bench b;
+    b.servo.set_u16(14, 800);
+    dynamixel::servo servo(b.bus, 1);
+    b.servo.set_u16(34, 0);
+
+    // Exercise: the constructor turns the torque on too
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+
+    // Verify
+    expect(that % 800 == b.servo.u16_at(34));
+    expect(that % 1 == b.servo.table[24]);
+  };
+
+  "velocity_servo::enable(true) keeps a torque limit above 0"_test = []() {
+    // Setup: a limit this object didn't set, as after a microcontroller reset
+    bench b;
+    b.servo.set_u16(34, 300);
+    dynamixel::servo servo(b.bus, 1);
+
+    // Exercise
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+
+    // Verify
+    expect(that % 300 == b.servo.u16_at(34));
   };
 
   "velocity_servo::enable() turns the torque on and off"_test = []() {
