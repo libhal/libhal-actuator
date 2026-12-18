@@ -35,6 +35,9 @@ constexpr hal::byte broadcast_id = 0xFE;
 /// The highest ID a single servo can have
 constexpr hal::u8 highest_id = 0xFD;
 
+/// The highest moving speed, in speed steps
+constexpr hal::u16 highest_speed = 1'023;
+
 /// Control table addresses, the same on the RX-64 and the MX-64
 enum class address : hal::byte
 {
@@ -333,7 +336,6 @@ hal::microdegrees dynamixel::servo::position()
 
 void dynamixel::servo::moving_speed(hal::microdegrees_per_second p_speed)
 {
-  constexpr hal::u32 highest_speed = 1'023;
   auto const& code = encoding_of(m_model);
   auto const value = p_speed.numerical_value_in(p_speed.unit);
   // Clamping first keeps the absolute value from overflowing, and the speed
@@ -479,6 +481,64 @@ hal::u16 dynamixel::servo::goal_position(hal::microdegrees p_position) const
   return std::clamp(to_position_step(encoding_of(m_model), p_position),
                     m_min_position,
                     m_max_position);
+}
+
+dynamixel::servo::velocity_servo::velocity_servo(
+  hal::ref<servo> p_servo,
+  hal::velocity_servo::settings const& p_settings,
+  torque p_torque)
+  : m_servo(p_servo)
+{
+  // The speed goes first, so the servo never moves at an older one.
+  m_servo->moving_speed(p_settings.velocity);
+  m_servo->torque_enable(p_torque == torque::on);
+}
+
+void dynamixel::servo::velocity_servo::driver_enable(bool p_state)
+{
+  m_servo->torque_enable(p_state);
+}
+
+void dynamixel::servo::velocity_servo::driver_position(
+  hal::microdegrees p_target_position)
+{
+  m_servo->position(p_target_position);
+}
+
+hal::basic_servo::position_range_t
+dynamixel::servo::velocity_servo::driver_position_range()
+{
+  auto const limits = m_servo->angle_limits();
+  return { .min = limits.min, .max = limits.max };
+}
+
+hal::microdegrees dynamixel::servo::velocity_servo::driver_position()
+{
+  return m_servo->position();
+}
+
+bool dynamixel::servo::velocity_servo::driver_is_moving()
+{
+  return m_servo->is_moving();
+}
+
+void dynamixel::servo::velocity_servo::driver_configure(
+  hal::velocity_servo::settings const& p_settings)
+{
+  m_servo->moving_speed(p_settings.velocity);
+}
+
+hal::velocity_servo::status_t dynamixel::servo::velocity_servo::driver_status()
+{
+  return { .velocity = m_servo->speed() };
+}
+
+hal::velocity_servo::range_t
+dynamixel::servo::velocity_servo::driver_velocity_range()
+{
+  auto const fastest =
+    hal::i64{ highest_speed } * encoding_of(m_servo->model()).speed_step;
+  return { .max = { fastest, hal::microdegrees_per_second::unit } };
 }
 
 bool dynamixel::servo::error_t::input_voltage() const

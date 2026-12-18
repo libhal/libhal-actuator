@@ -66,8 +66,9 @@ void application()
                  min_degrees.numerical_value_in(deg),
                  max_degrees.numerical_value_in(deg));
 
-  servo.moving_speed(10 * rev / min);
-  servo.torque_enable(true);
+  // Sets the speed and turns the torque on
+  hal::actuator::dynamixel::servo::velocity_servo velocity_servo(
+    servo, { .velocity = 10 * rev / min });
   hal::microdegrees const middle = (limits.min + limits.max) / 2;
 
   while (true) {
@@ -97,6 +98,17 @@ void application()
         servo.torque_limit(1.0f);
       }
       hal::sleep_for(1s);
+    }
+
+    for (auto const offset : { 15, 0 }) {
+      hal::print<96>(
+        *console,
+        "[dynamixel] velocity_servo to %d degrees from the middle\n",
+        offset);
+      velocity_servo.position(middle + (offset * deg));
+      do {
+        hal::sleep_for(100ms);
+      } while (velocity_servo.is_moving());
     }
   }
 }

@@ -432,6 +432,81 @@ public:
    */
   void queue_write(hal::byte p_address, std::span<hal::byte const> p_data);
 
+  /**
+   * @brief A Dynamixel servo as a `hal::velocity_servo`
+   *
+   * Every call is one exchange with the servo, so it can throw
+   * `hal::timed_out` and `hal::io_error`, as the servo's own functions do.
+   *
+   * - `position()` saturates at the servo's angle limits, which
+   *   `position_range()` reports.
+   * - `configure()` sends the speed to the servo right away, so it also
+   *   changes the speed of a move in progress.
+   * - `enable()` turns the servo's torque on or off. It doesn't restore the
+   *   torque after an overload: use `servo::torque_limit()` for that.
+   *
+   * Usage:
+   *
+   * ```cpp
+   * using velocity_servo = hal::actuator::dynamixel::servo::velocity_servo;
+   * hal::actuator::dynamixel::servo wrist(bus, 4);
+   * velocity_servo wrist_servo(wrist, { .velocity = 10 * rev / min });
+   * wrist_servo.position(150 * deg);
+   * ```
+   */
+  class velocity_servo final : public hal::velocity_servo
+  {
+  public:
+    /// Whether the motor's torque is on once the servo is constructed
+    enum class torque : hal::u8
+    {
+      off,
+      on,
+    };
+
+    /**
+     * @brief Control a Dynamixel servo through the interface
+     *
+     * Sends the speed, then turns the torque on.
+     *
+     * To start with the horn turning freely, pass `torque::off`, and call
+     * `enable(true)` when the servo should hold its position:
+     *
+     * ```cpp
+     * velocity_servo wrist_servo(
+     *   wrist, { .velocity = 10 * rev / min }, velocity_servo::torque::off);
+     * ```
+     *
+     * @param p_servo - the servo. It must outlive this object.
+     * @param p_settings - the speed of position moves. Its sign is ignored.
+     * Speeds above `velocity_range().max` saturate at it.
+     * @param p_torque - whether to turn the torque on or off
+     * @throws hal::timed_out - if the servo doesn't answer within the reply
+     * timeout
+     * @throws hal::io_error - if an instruction or its answer was corrupted
+     */
+    velocity_servo(hal::ref<servo> p_servo [[clang::lifetimebound]],
+                   hal::velocity_servo::settings const& p_settings,
+                   torque p_torque = torque::on);
+    velocity_servo(velocity_servo const&) = delete;
+    velocity_servo& operator=(velocity_servo const&) = delete;
+    velocity_servo(velocity_servo&&) = delete;
+    velocity_servo& operator=(velocity_servo&&) = delete;
+
+  private:
+    void driver_enable(bool p_state) override;
+    void driver_position(hal::microdegrees p_target_position) override;
+    position_range_t driver_position_range() override;
+    hal::microdegrees driver_position() override;
+    bool driver_is_moving() override;
+    void driver_configure(
+      hal::velocity_servo::settings const& p_settings) override;
+    status_t driver_status() override;
+    range_t driver_velocity_range() override;
+
+    hal::ref<servo> m_servo;
+  };
+
 private:
   /// Send an instruction to the servo and wait for its status packet
   void exchange(instruction p_instruction,

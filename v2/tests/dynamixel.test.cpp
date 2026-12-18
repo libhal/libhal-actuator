@@ -626,10 +626,141 @@ void dynamixel_test()
     expect(that % sent == b.serial.sent.size());
   };
 }
+
+void velocity_servo_test()
+{
+  using namespace boost::ut;
+  using velocity_servo = dynamixel::servo::velocity_servo;
+
+  "velocity_servo() sets the speed, then turns the torque on"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    b.serial.writes.clear();
+
+    // Exercise
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+
+    // Verify: 60 rpm is 541 steps of 0.111 rpm, 0x021D
+    expect(that % 2 == b.serial.writes.size());
+    expect(packet(1, write_instruction, { 32, 0x1D, 0x02 }) ==
+           b.serial.writes[0]);
+    expect(packet(1, write_instruction, { 24, 1 }) == b.serial.writes[1]);
+  };
+
+  "velocity_servo() can start with the torque off"_test = []() {
+    // Setup: the torque is still on from before, as after a microcontroller
+    // reset
+    bench b;
+    b.servo.table[24] = 1;
+    dynamixel::servo servo(b.bus, 1);
+
+    // Exercise
+    velocity_servo wrist(
+      servo, { .velocity = 60 * rev / min }, velocity_servo::torque::off);
+
+    // Verify
+    expect(that % 0 == b.servo.table[24]);
+    expect(that % 541 == b.servo.u16_at(32));
+
+    // Exercise
+    wrist.enable(true);
+
+    // Verify
+    expect(that % 1 == b.servo.table[24]);
+  };
+
+  "velocity_servo::enable() turns the torque on and off"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+
+    // Exercise + Verify
+    wrist.enable(false);
+    expect(that % 0 == b.servo.table[24]);
+    wrist.enable(true);
+    expect(that % 1 == b.servo.table[24]);
+  };
+
+  "velocity_servo::position() moves within position_range()"_test = []() {
+    // Setup
+    bench b(64, 205, 819);
+    dynamixel::servo servo(b.bus, 1);
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+
+    // Exercise + Verify
+    wrist.position(150 * deg);
+    expect(that % 512 == b.servo.u16_at(30));
+    wrist.position(300 * deg);
+    expect(that % 819 == b.servo.u16_at(30));
+
+    auto const range = wrist.position_range();
+    expect(servo.angle_limits().min == range.min);
+    expect(servo.angle_limits().max == range.max);
+  };
+
+  "velocity_servo reads the position, speed and moving flag"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+    b.servo.set_u16(36, 512);
+    // 100 steps clockwise
+    b.servo.set_u16(38, 1'024 + 100);
+    b.servo.table[46] = 1;
+
+    // Exercise
+    hal::velocity_servo& interface = wrist;
+    auto const position = interface.position();
+    auto const velocity = interface.status().velocity;
+
+    // Verify
+    expect(that % 150'000'000 == position.numerical_value_in(position.unit));
+    expect(that % -66'600'000 == velocity.numerical_value_in(velocity.unit));
+    expect(interface.is_moving());
+  };
+
+  "velocity_servo::configure() saturates at velocity_range()"_test = []() {
+    // Setup
+    bench rx;
+    dynamixel::servo rx_servo(rx.bus, 1);
+    velocity_servo rx_wrist(rx_servo, { .velocity = 60 * rev / min });
+    bench mx(310, 0, 4'095);
+    dynamixel::servo mx_servo(mx.bus, 1);
+    velocity_servo mx_wrist(mx_servo, { .velocity = 60 * rev / min });
+
+    // Exercise
+    auto const rx_max = rx_wrist.velocity_range().max;
+    auto const mx_max = mx_wrist.velocity_range().max;
+    mx_wrist.configure({ .velocity = mx_max });
+    auto const at_max = mx.servo.u16_at(32);
+    mx_wrist.configure({ .velocity = mx_max * 2 });
+
+    // Verify: 1,023 steps of 0.111 and 0.114 rpm
+    expect(that % 681'318'000 == rx_max.numerical_value_in(rx_max.unit));
+    expect(that % 699'732'000 == mx_max.numerical_value_in(mx_max.unit));
+    expect(that % 1'023 == at_max);
+    expect(that % 1'023 == mx.servo.u16_at(32));
+  };
+
+  "velocity_servo() passes on a servo's silence as timed_out"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    b.serial.respond = nullptr;
+
+    // Exercise + Verify
+    expect(throws<hal::timed_out>([&servo]() {
+      velocity_servo wrist(servo, { .velocity = 60 * rev / min });
+    }));
+  };
+}
 }  // namespace
 
 int main()
 {
   hal::set_waiter_provider(provide_waiter);
   dynamixel_test();
+  velocity_servo_test();
 }
