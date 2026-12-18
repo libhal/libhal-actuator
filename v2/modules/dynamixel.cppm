@@ -178,14 +178,13 @@ private:
  * instruction and ignored it, so the call throws `hal::io_error`.
  *
  * An overload, for example, makes the servo drop its torque limit to 0 and
- * report the overload flag. This restores the torque:
+ * report the overload flag. Once the cause is gone, any other torque limit
+ * restores the torque:
  *
  * ```cpp
  * wrist.queue_position(90 * deg);
  * if (wrist.error().overload()) {
- *   wrist.torque_enable(false);
- *   wrist.torque_limit(hal::upercent16(hal::upercent16::full));
- *   wrist.torque_enable(true);
+ *   wrist.torque_limit(1.0f);  // 100%
  * }
  * ```
  *
