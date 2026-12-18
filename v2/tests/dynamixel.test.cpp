@@ -809,6 +809,90 @@ void velocity_servo_test()
     }));
   };
 }
+
+void sensor_test()
+{
+  using namespace boost::ut;
+
+  "rotation_sensor reads RX-64 steps over 5/6 of a turn"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    dynamixel::servo::rotation_sensor sensor(servo);
+    b.servo.set_u16(36, 512);
+
+    // Exercise
+    auto const count = sensor.read();
+    auto const scale = sensor.scale();
+
+    // Verify: 512 steps are 150 degrees, 5/12 of a turn
+    expect(that % 512 == count);
+    expect(that % 6'144 == scale.counts);
+    expect(that % 5 == scale.revolutions);
+    expect(that % (5 * scale.counts) == (12 * count * scale.revolutions));
+  };
+
+  "rotation_sensor reads MX-64 steps over a turn"_test = []() {
+    // Setup
+    bench b(310, 0, 4'095);
+    dynamixel::servo servo(b.bus, 1);
+    dynamixel::servo::rotation_sensor sensor(servo);
+    b.servo.set_u16(36, 4'095);
+
+    // Exercise
+    auto const count = sensor.read();
+    auto const scale = sensor.scale();
+
+    // Verify
+    expect(that % 4'095 == count);
+    expect(that % 4'096 == scale.counts);
+    expect(that % 1 == scale.revolutions);
+  };
+
+  "angular_velocity_sensor reads the present speed"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    dynamixel::servo::angular_velocity_sensor sensor(servo);
+    // 100 steps clockwise
+    b.servo.set_u16(38, 1'024 + 100);
+
+    // Exercise
+    auto const speed = sensor.read();
+
+    // Verify
+    expect(that % -66'600'000 == speed.numerical_value_in(speed.unit));
+  };
+
+  "temperature_sensor reads whole degrees Celsius"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    dynamixel::servo::temperature_sensor sensor(servo);
+    b.servo.table[43] = 36;
+
+    // Exercise
+    auto const temperature = sensor.read();
+
+    // Verify: 273.15 K + 36 K
+    expect(that % 309'150'000'000 ==
+           temperature.numerical_value_in(temperature.unit));
+  };
+
+  "volt_sensor reads steps of 0.1 V"_test = []() {
+    // Setup
+    bench b;
+    dynamixel::servo servo(b.bus, 1);
+    dynamixel::servo::volt_sensor sensor(servo);
+    b.servo.table[42] = 148;
+
+    // Exercise
+    auto const voltage = sensor.read();
+
+    // Verify
+    expect(that % 14'800'000 == voltage.numerical_value_in(voltage.unit));
+  };
+}
 }  // namespace
 
 int main()
@@ -816,4 +900,5 @@ int main()
   hal::set_waiter_provider(provide_waiter);
   dynamixel_test();
   velocity_servo_test();
+  sensor_test();
 }

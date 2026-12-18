@@ -52,6 +52,8 @@ enum class address : hal::byte
   torque_limit = 34,
   present_position = 36,
   present_speed = 38,
+  present_voltage = 42,
+  present_temperature = 43,
   moving = 46,
 };
 
@@ -377,6 +379,28 @@ bool dynamixel::servo::is_moving()
   return moving[0] != 0;
 }
 
+hal::nanokelvin dynamixel::servo::temperature()
+{
+  // Worked out at compile time, so reading costs one multiply and one add.
+  constexpr auto celsius = mp_units::si::degree_Celsius;
+  constexpr hal::nanokelvin zero_celsius =
+    (mp_units::si::ice_point + mp_units::delta<celsius>(hal::i64{ 0 }))
+      .quantity_from(mp_units::si::absolute_zero);
+  constexpr hal::nanokelvin one_degree = mp_units::delta<celsius>(1);
+  std::array<hal::byte, 1> degrees{};
+  read(hal::value(address::present_temperature), degrees);
+  return zero_celsius + (degrees[0] * one_degree);
+}
+
+hal::microvolts dynamixel::servo::voltage()
+{
+  constexpr auto decivolt = mp_units::si::deci<mp_units::si::volt>;
+  constexpr hal::microvolts step = 1 * decivolt;
+  std::array<hal::byte, 1> steps{};
+  read(hal::value(address::present_voltage), steps);
+  return steps[0] * step;
+}
+
 void dynamixel::servo::torque_enable(bool p_enable)
 {
   write(hal::value(address::torque_enable),
@@ -562,6 +586,60 @@ dynamixel::servo::velocity_servo::driver_velocity_range()
   auto const fastest =
     hal::i64{ highest_speed } * encoding_of(m_servo->model()).speed_step;
   return { .max = { fastest, hal::microdegrees_per_second::unit } };
+}
+
+dynamixel::servo::rotation_sensor::rotation_sensor(hal::ref<servo> p_servo)
+  : m_servo(p_servo)
+{
+}
+
+hal::i64 dynamixel::servo::rotation_sensor::driver_read()
+{
+  std::array<hal::byte, 2> steps{};
+  m_servo->read(hal::value(address::present_position), steps);
+  return u16_at(steps, 0);
+}
+
+hal::rotation_scale dynamixel::servo::rotation_sensor::driver_scale()
+{
+  if (m_servo->model() == model_t::rx_64) {
+    // 1,024 steps over 300 degrees, 5/6 of a turn
+    return { .counts = 1'024 * 6, .revolutions = 5 };
+  }
+  return { .counts = 4'096, .revolutions = 1 };
+}
+
+dynamixel::servo::angular_velocity_sensor::angular_velocity_sensor(
+  hal::ref<servo> p_servo)
+  : m_servo(p_servo)
+{
+}
+
+hal::microdegrees_per_second
+dynamixel::servo::angular_velocity_sensor::driver_read()
+{
+  return m_servo->speed();
+}
+
+dynamixel::servo::temperature_sensor::temperature_sensor(
+  hal::ref<servo> p_servo)
+  : m_servo(p_servo)
+{
+}
+
+hal::nanokelvin dynamixel::servo::temperature_sensor::driver_read()
+{
+  return m_servo->temperature();
+}
+
+dynamixel::servo::volt_sensor::volt_sensor(hal::ref<servo> p_servo)
+  : m_servo(p_servo)
+{
+}
+
+hal::microvolts dynamixel::servo::volt_sensor::driver_read()
+{
+  return m_servo->voltage();
 }
 
 bool dynamixel::servo::error_t::input_voltage() const

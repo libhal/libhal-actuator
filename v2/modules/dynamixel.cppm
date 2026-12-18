@@ -329,6 +329,26 @@ public:
   [[nodiscard]] bool is_moving();
 
   /**
+   * @brief Read the servo's temperature
+   *
+   * @return hal::nanokelvin - the temperature, in whole degrees Celsius
+   * @throws hal::timed_out - if the servo doesn't answer within the reply
+   * timeout
+   * @throws hal::io_error - if the instruction or its answer was corrupted
+   */
+  [[nodiscard]] hal::nanokelvin temperature();
+
+  /**
+   * @brief Read the supply voltage
+   *
+   * @return hal::microvolts - the supply voltage, in steps of 0.1 V
+   * @throws hal::timed_out - if the servo doesn't answer within the reply
+   * timeout
+   * @throws hal::io_error - if the instruction or its answer was corrupted
+   */
+  [[nodiscard]] hal::microvolts voltage();
+
+  /**
    * @brief Turn the motor's torque on or off
    *
    * With the torque off, the horn turns freely.
@@ -514,6 +534,123 @@ public:
 
     /// Turn the torque on, restoring the torque limit if an alarm cleared it
     void turn_on();
+
+    hal::ref<servo> m_servo;
+  };
+
+  /**
+   * @brief A Dynamixel servo's position as a `hal::rotation_sensor`
+   *
+   * A finite, absolute sensor. `read()` returns the present position in the
+   * servo's own steps, from its clockwise end: 0 to 1,023 over 300 degrees on
+   * the RX-64, and 0 to 4,095 over a turn on the MX-64.
+   *
+   * `read()` asks the servo and waits for its answer, so it can throw
+   * `hal::timed_out` and `hal::io_error`.
+   */
+  class rotation_sensor final : public hal::rotation_sensor
+  {
+  public:
+    /**
+     * @brief Read a servo's sensor
+     *
+     * @param p_servo - the servo. It must outlive this object.
+     */
+    explicit rotation_sensor(hal::ref<servo> p_servo [[clang::lifetimebound]]);
+    rotation_sensor(rotation_sensor const&) = delete;
+    rotation_sensor& operator=(rotation_sensor const&) = delete;
+    rotation_sensor(rotation_sensor&&) = delete;
+    rotation_sensor& operator=(rotation_sensor&&) = delete;
+
+  private:
+    hal::i64 driver_read() override;
+    hal::rotation_scale driver_scale() override;
+
+    hal::ref<servo> m_servo;
+  };
+
+  /**
+   * @brief A Dynamixel servo's speed as a `hal::angular_velocity_sensor`
+   *
+   * Positive is counterclockwise.
+   *
+   * `read()` asks the servo and waits for its answer, so it can throw
+   * `hal::timed_out` and `hal::io_error`.
+   */
+  class angular_velocity_sensor final : public hal::angular_velocity_sensor
+  {
+  public:
+    /**
+     * @brief Read a servo's sensor
+     *
+     * @param p_servo - the servo. It must outlive this object.
+     */
+    explicit angular_velocity_sensor(hal::ref<servo> p_servo
+                                     [[clang::lifetimebound]]);
+    angular_velocity_sensor(angular_velocity_sensor const&) = delete;
+    angular_velocity_sensor& operator=(angular_velocity_sensor const&) = delete;
+    angular_velocity_sensor(angular_velocity_sensor&&) = delete;
+    angular_velocity_sensor& operator=(angular_velocity_sensor&&) = delete;
+
+  private:
+    hal::microdegrees_per_second driver_read() override;
+
+    hal::ref<servo> m_servo;
+  };
+
+  /**
+   * @brief A Dynamixel servo's temperature as a `hal::temperature_sensor`
+   *
+   * The servo reports whole degrees Celsius.
+   *
+   * `read()` asks the servo and waits for its answer, so it can throw
+   * `hal::timed_out` and `hal::io_error`.
+   */
+  class temperature_sensor final : public hal::temperature_sensor
+  {
+  public:
+    /**
+     * @brief Read a servo's sensor
+     *
+     * @param p_servo - the servo. It must outlive this object.
+     */
+    explicit temperature_sensor(hal::ref<servo> p_servo
+                                [[clang::lifetimebound]]);
+    temperature_sensor(temperature_sensor const&) = delete;
+    temperature_sensor& operator=(temperature_sensor const&) = delete;
+    temperature_sensor(temperature_sensor&&) = delete;
+    temperature_sensor& operator=(temperature_sensor&&) = delete;
+
+  private:
+    hal::nanokelvin driver_read() override;
+
+    hal::ref<servo> m_servo;
+  };
+
+  /**
+   * @brief A Dynamixel servo's supply voltage as a `hal::volt_sensor`
+   *
+   * The servo reports it in steps of 0.1 V.
+   *
+   * `read()` asks the servo and waits for its answer, so it can throw
+   * `hal::timed_out` and `hal::io_error`.
+   */
+  class volt_sensor final : public hal::volt_sensor
+  {
+  public:
+    /**
+     * @brief Read a servo's sensor
+     *
+     * @param p_servo - the servo. It must outlive this object.
+     */
+    explicit volt_sensor(hal::ref<servo> p_servo [[clang::lifetimebound]]);
+    volt_sensor(volt_sensor const&) = delete;
+    volt_sensor& operator=(volt_sensor const&) = delete;
+    volt_sensor(volt_sensor&&) = delete;
+    volt_sensor& operator=(volt_sensor&&) = delete;
+
+  private:
+    hal::microvolts driver_read() override;
 
     hal::ref<servo> m_servo;
   };
