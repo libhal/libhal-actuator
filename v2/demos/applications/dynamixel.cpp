@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+#include <cinttypes>
+
 module actuator_demos;
 
 import std;
@@ -53,13 +57,13 @@ void application()
   auto const limits = servo.angle_limits();
   auto const min_degrees = hal::to_degrees(limits.min);
   auto const max_degrees = hal::to_degrees(limits.max);
-  hal::print<96>(
-    *console,
-    "[dynamixel] servo %u is model %u, from %lld to %lld degrees\n",
-    static_cast<unsigned>(id),
-    static_cast<unsigned>(hal::value(servo.model())),
-    static_cast<long long>(min_degrees.numerical_value_in(deg)),
-    static_cast<long long>(max_degrees.numerical_value_in(deg)));
+  hal::print<96>(*console,
+                 "[dynamixel] servo %" PRIu8 " is model %" PRIu16
+                 ", from %" PRId64 " to %" PRId64 " degrees\n",
+                 id,
+                 hal::value(servo.model()),
+                 min_degrees.numerical_value_in(deg),
+                 max_degrees.numerical_value_in(deg));
 
   servo.moving_speed(10 * rev / min);
   servo.torque_enable(true);
@@ -80,11 +84,11 @@ void application()
           hal::to_degrees_per_second(servo.speed());
         hal::print<96>(
           *console,
-          "[dynamixel] at %lld degrees, %lld dps, errors 0x%02X\n",
-          static_cast<long long>(degrees.numerical_value_in(degrees.unit)),
-          static_cast<long long>(
-            degrees_per_second.numerical_value_in(degrees_per_second.unit)),
-          static_cast<unsigned>(servo.error().flags));
+          "[dynamixel] at %" PRId64 " degrees, %" PRId64
+          " dps, errors 0x%02" PRIX8 "\n",
+          degrees.numerical_value_in(degrees.unit),
+          degrees_per_second.numerical_value_in(degrees_per_second.unit),
+          servo.error().flags);
       } while (servo.is_moving());
 
       if (servo.error().overload()) {
