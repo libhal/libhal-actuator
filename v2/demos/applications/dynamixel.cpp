@@ -47,6 +47,7 @@ void application()
   while (not bus.ping(id)) {
     if (id == highest_id) {
       hal::write(*console, "[dynamixel] no servo answered, scanning again\n");
+      hal::sleep_for(1s);
       id = 0;
     } else {
       id++;

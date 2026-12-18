@@ -93,7 +93,7 @@ consteval encoding make_encoding(hal::microdegrees p_range,
   };
 }
 
-encoding const& encoding_of(dynamixel::servo::model_t p_model)
+constexpr encoding const& encoding_of(dynamixel::servo::model_t p_model)
 {
   constexpr auto degree = mp_units::angular::degree;
   constexpr auto revolution = mp_units::angular::revolution;
@@ -113,7 +113,8 @@ encoding const& encoding_of(dynamixel::servo::model_t p_model)
 }
 
 /// A position step in microdegrees, rounded to the nearest one
-hal::microdegrees to_microdegrees(encoding const& p_code, hal::u16 p_step)
+constexpr hal::microdegrees to_microdegrees(encoding const& p_code,
+                                            hal::u16 p_step)
 {
   auto const step = static_cast<hal::u32>(p_step);
   // Adding half of 2^shift before shifting rounds to the nearest microdegree.
@@ -124,7 +125,8 @@ hal::microdegrees to_microdegrees(encoding const& p_code, hal::u16 p_step)
 }
 
 /// The nearest position step to a position, saturated at the model's range
-hal::u16 to_position_step(encoding const& p_code, hal::microdegrees p_position)
+constexpr hal::u16 to_position_step(encoding const& p_code,
+                                    hal::microdegrees p_position)
 {
   auto const value = p_position.numerical_value_in(p_position.unit);
   // Clamping first keeps the math below within 32 bits.
@@ -222,7 +224,8 @@ std::optional<hal::byte> dynamixel::exchange(
   constexpr hal::usize bytes_before_error = 4;
   // Checking every 100 µs adds at most 100 µs to an exchange, about a byte's
   // time at 115,200 baud, and leaves the CPU to other contexts between checks.
-  constexpr auto poll_period = std::chrono::microseconds(100);
+  using namespace std::chrono_literals;
+  constexpr auto poll_period = 100us;
   auto const buffer = m_serial->receive_buffer();
   auto const deadline = hal::future_deadline(*m_clock, m_reply_timeout);
   // The count of the byte the status packet may start at
@@ -460,13 +463,13 @@ void dynamixel::servo::exchange(instruction p_instruction,
 {
   std::array const address{ p_address };
   std::lock_guard const hold(*m_bus->m_lock);
-  auto const error =
+  auto const error_response =
     m_bus->exchange(m_id, p_instruction, address, p_data, p_reply);
-  if (not error) {
+  if (not error_response) {
     throw hal::timed_out(this);
   }
-  m_error = *error;
-  if (this->error().checksum()) {
+  m_error = *error_response;
+  if (error().checksum()) {
     throw hal::io_error(this);
   }
 }
