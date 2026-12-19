@@ -69,6 +69,11 @@ void application()
   // Sets the speed and turns the torque on
   hal::actuator::dynamixel::servo::velocity_servo velocity_servo(
     servo, { .velocity = 10 * rev / min });
+  hal::actuator::dynamixel::servo::rotation_sensor rotation(servo);
+  auto const scale = rotation.scale();
+  hal::actuator::dynamixel::servo::angular_velocity_sensor speed(servo);
+  hal::actuator::dynamixel::servo::temperature_sensor temperature(servo);
+  hal::actuator::dynamixel::servo::volt_sensor voltage(servo);
   hal::microdegrees const middle = (limits.min + limits.max) / 2;
 
   while (true) {
@@ -110,5 +115,22 @@ void application()
         hal::sleep_for(100ms);
       } while (velocity_servo.is_moving());
     }
+
+    auto const count = rotation.read();
+    auto const degrees_per_second = hal::to_degrees_per_second(speed.read());
+    auto const celsius = hal::to_celsius(temperature.read())
+                           .quantity_from(mp_units::si::ice_point)
+                           .numerical_value_in(mp_units::si::degree_Celsius);
+    auto const millivolts = hal::to_millivolts(voltage.read());
+    hal::print<128>(
+      *console,
+      "[dynamixel] sensors: %" PRId64 " counts (%" PRIu32 " per %" PRIu32
+      " turns), %" PRId64 " dps, %" PRId64 " C, %" PRId64 " mV\n",
+      count,
+      scale.counts,
+      scale.revolutions,
+      degrees_per_second.numerical_value_in(degrees_per_second.unit),
+      celsius,
+      millivolts.numerical_value_in(millivolts.unit));
   }
 }
