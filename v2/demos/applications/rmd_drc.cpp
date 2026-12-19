@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
+
+#include <cinttypes>
+
 module actuator_demos;
 
 import std;
@@ -38,16 +42,15 @@ void print_feedback(hal::serial& p_console, hal::actuator::rmd_drc& p_drc)
 
   hal::print<256>(
     p_console,
-    "[rmd_drc] replies=%lu angle=%lld deg speed=%lld dps current=%lld mA "
-    "voltage=%lld mV temperature=%lld C low_voltage=%d "
-    "over_temperature=%d\n",
-    static_cast<unsigned long>(feedback.replies),
-    static_cast<long long>(degrees.numerical_value_in(degrees.unit)),
-    static_cast<long long>(
-      degrees_per_second.numerical_value_in(degrees_per_second.unit)),
-    static_cast<long long>(milliamperes.numerical_value_in(milliamperes.unit)),
-    static_cast<long long>(millivolts.numerical_value_in(millivolts.unit)),
-    static_cast<long long>(celsius),
+    "[rmd_drc] replies=%" PRIu32 " angle=%" PRId64 " deg speed=%" PRId64
+    " dps current=%" PRId64 " mA voltage=%" PRId64 " mV temperature=%" PRId64
+    " C low_voltage=%d over_temperature=%d\n",
+    feedback.replies,
+    degrees.numerical_value_in(degrees.unit),
+    degrees_per_second.numerical_value_in(degrees_per_second.unit),
+    milliamperes.numerical_value_in(milliamperes.unit),
+    millivolts.numerical_value_in(millivolts.unit),
+    celsius,
     feedback.low_voltage(),
     feedback.over_temperature());
 }
@@ -114,9 +117,8 @@ void application()
       }
       hal::print<64>(
         *console,
-        "[rmd_drc] servo at %lld degrees from home\n",
-        static_cast<long long>(
-          hal::to_degrees(servo.position() - home).numerical_value_in(deg)));
+        "[rmd_drc] servo at %" PRId64 " degrees from home\n",
+        hal::to_degrees(servo.position() - home).numerical_value_in(deg));
     }
 
     for (auto const percent : { 50, -50 }) {
@@ -131,9 +133,10 @@ void application()
     auto const hundredths = hal::divide<hal::rounding::round, hal::i64>(
       { .num = count * 100 * scale.revolutions, .den = scale.counts });
     hal::print<96>(*console,
-                   "[rmd_drc] rotation %lld counts = %lld/100 turn\n",
-                   static_cast<long long>(count),
-                   static_cast<long long>(hundredths));
+                   "[rmd_drc] rotation %" PRId64 " counts = %" PRId64
+                   "/100 turn\n",
+                   count,
+                   hundredths);
 
     auto const celsius = hal::to_celsius(temperature.read())
                            .quantity_from(mp_units::si::ice_point)
@@ -143,13 +146,12 @@ void application()
     auto const millivolts = hal::to_millivolts(voltage.read());
     hal::print<128>(
       *console,
-      "[rmd_drc] sensors: %lld C, %lld dps, %lld mA, %lld mV\n",
-      static_cast<long long>(celsius),
-      static_cast<long long>(
-        degrees_per_second.numerical_value_in(degrees_per_second.unit)),
-      static_cast<long long>(
-        milliamperes.numerical_value_in(milliamperes.unit)),
-      static_cast<long long>(millivolts.numerical_value_in(millivolts.unit)));
+      "[rmd_drc] sensors: %" PRId64 " C, %" PRId64 " dps, %" PRId64
+      " mA, %" PRId64 " mV\n",
+      celsius,
+      degrees_per_second.numerical_value_in(degrees_per_second.unit),
+      milliamperes.numerical_value_in(milliamperes.unit),
+      millivolts.numerical_value_in(millivolts.unit));
 
     hal::write(*console, "[rmd_drc] stop\n");
     drc.velocity(0 * deg / s);

@@ -25,6 +25,9 @@ conan build v2/demos -pr:a hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
 ```
 
 The `rc_servo` demo drives a servo on PB1 (TIM3 CH4) at 50 Hz, from 0 to 90 degrees.
+The `dynamixel` demo finds the first Dynamixel servo on USART2 (TX on PA2, RX
+on PA3) at 57,600 baud, then moves it 30 degrees each way from the middle of
+its angle limits.
 
 ## 🏗️ Building Demos
 

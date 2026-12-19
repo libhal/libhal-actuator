@@ -29,6 +29,8 @@ hal::pwm16_channel servo_pwm();
 hal::static_ref<hal::can_transceiver> can_transceiver();
 hal::static_ref<hal::can_interrupt> can_interrupt();
 hal::static_ref<hal::can_mask_filter> can_mask_filter();
+/// The serial port Dynamixel servos are on, at their default 57,600 baud
+hal::static_ref<hal::serial> servo_serial();
 }  // namespace resources
 
 // The platform file implements initialize_platform(), and each application
