@@ -153,7 +153,8 @@ private:
  * @brief One servo on a Dynamixel bus
  *
  * Supports the RX-64 and the MX-64 with Protocol 1.0 firmware, in joint
- * mode. The constructor reads the servo's model number and angle limits.
+ * mode. The constructor reads the servo's model number, angle limits and
+ * maximum torque.
  *
  * # Units
  *
@@ -236,7 +237,7 @@ public:
   /**
    * @brief Connect to the servo at an ID
    *
-   * Reads the model number and the angle limits.
+   * Reads the model number, the angle limits and the maximum torque.
    *
    * @param p_bus - the bus the servo is on. It must outlive the servo.
    * @param p_id - the servo's ID, from 0 to 253
@@ -432,6 +433,91 @@ public:
    */
   void queue_write(hal::byte p_address, std::span<hal::byte const> p_data);
 
+  /**
+   * @brief A Dynamixel servo as a `hal::velocity_servo`
+   *
+   * Every call is one exchange with the servo, so it can throw
+   * `hal::timed_out` and `hal::io_error`, as the servo's own functions do.
+   *
+   * - `position()` saturates at the servo's angle limits, which
+   *   `position_range()` reports.
+   * - `configure()` sends the speed to the servo right away, so it also
+   *   changes the speed of a move in progress.
+   * - `enable(false)` turns the torque off, so the horn turns freely.
+   * - `enable(true)` turns the torque on. If an overload or another alarm set
+   *   the servo's torque limit to 0, it first restores the limit last set with
+   *   `servo::torque_limit()`, or the servo's maximum torque if none was. The
+   *   servo stops again if the cause is still there.
+   *
+   * Usage:
+   *
+   * ```cpp
+   * using velocity_servo = hal::actuator::dynamixel::servo::velocity_servo;
+   * hal::actuator::dynamixel::servo wrist(bus, 4);
+   * velocity_servo wrist_servo(wrist, { .velocity = 10 * rev / min });
+   * wrist_servo.position(150 * deg);
+   * ```
+   */
+  class velocity_servo final : public hal::velocity_servo
+  {
+  public:
+    /// What the constructor does with the motor's torque
+    enum class torque : hal::u8
+    {
+      /// Leave the torque as it is: off after the servo powers on, but maybe
+      /// still on if only the microcontroller was reset
+      unchanged,
+      /// Turn the torque on, as `enable(true)` does
+      on,
+    };
+
+    /**
+     * @brief Control a Dynamixel servo through the interface
+     *
+     * Sends the speed, then turns the torque on.
+     *
+     * To decide when the torque turns on, pass `torque::unchanged`, then call
+     * `enable(true)` when the servo should hold its position:
+     *
+     * ```cpp
+     * using torque = velocity_servo::torque;
+     * velocity_servo wrist_servo(
+     *   wrist, { .velocity = 10 * rev / min }, torque::unchanged);
+     * ```
+     *
+     * @param p_servo - the servo. It must outlive this object.
+     * @param p_settings - the speed of position moves. Its sign is ignored.
+     * Speeds above `velocity_range().max` saturate at it.
+     * @param p_torque - whether to turn the torque on or leave it as it is
+     * @throws hal::timed_out - if the servo doesn't answer within the reply
+     * timeout
+     * @throws hal::io_error - if an instruction or its answer was corrupted
+     */
+    velocity_servo(hal::ref<servo> p_servo [[clang::lifetimebound]],
+                   hal::velocity_servo::settings const& p_settings,
+                   torque p_torque = torque::on);
+    velocity_servo(velocity_servo const&) = delete;
+    velocity_servo& operator=(velocity_servo const&) = delete;
+    velocity_servo(velocity_servo&&) = delete;
+    velocity_servo& operator=(velocity_servo&&) = delete;
+
+  private:
+    void driver_enable(bool p_state) override;
+    void driver_position(hal::microdegrees p_target_position) override;
+    position_range_t driver_position_range() override;
+    hal::microdegrees driver_position() override;
+    bool driver_is_moving() override;
+    void driver_configure(
+      hal::velocity_servo::settings const& p_settings) override;
+    status_t driver_status() override;
+    range_t driver_velocity_range() override;
+
+    /// Turn the torque on, restoring the torque limit if an alarm cleared it
+    void turn_on();
+
+    hal::ref<servo> m_servo;
+  };
+
 private:
   /// Send an instruction to the servo and wait for its status packet
   void exchange(instruction p_instruction,
@@ -447,6 +533,9 @@ private:
   /// The angle limits, in position steps
   hal::u16 m_min_position = 0;
   hal::u16 m_max_position = 0;
+  /// The torque limit to restore after an alarm: the last one set, or the
+  /// servo's maximum torque
+  hal::u16 m_torque_limit = 0;
   hal::u8 m_id;
   hal::byte m_error = 0;
 };
