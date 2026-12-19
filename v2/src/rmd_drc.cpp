@@ -506,12 +506,9 @@ hal::i8 rmd_drc::feedback_t::raw_temperature() const
 hal::nanokelvin rmd_drc::feedback_t::temperature() const
 {
   // Worked out at compile time, so reading costs one multiply and one add.
-  constexpr auto celsius = mp_units::si::degree_Celsius;
-  constexpr hal::nanokelvin zero_celsius =
-    (mp_units::si::ice_point + mp_units::delta<celsius>(hal::i64{ 0 }))
-      .quantity_from(mp_units::si::absolute_zero);
-  constexpr hal::nanokelvin one_degree = mp_units::delta<celsius>(1);
-  return zero_celsius + (raw_temperature() * one_degree);
+  using namespace mp_units::si::unit_symbols;
+  constexpr hal::nanokelvin one_degree = mp_units::delta<deg_C>(1);
+  return hal::zero_celsius + (raw_temperature() * one_degree);
 }
 
 hal::u16 rmd_drc::feedback_t::encoder() const

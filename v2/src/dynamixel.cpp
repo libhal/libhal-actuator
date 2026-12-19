@@ -382,14 +382,11 @@ bool dynamixel::servo::is_moving()
 hal::nanokelvin dynamixel::servo::temperature()
 {
   // Worked out at compile time, so reading costs one multiply and one add.
-  constexpr auto celsius = mp_units::si::degree_Celsius;
-  constexpr hal::nanokelvin zero_celsius =
-    (mp_units::si::ice_point + mp_units::delta<celsius>(hal::i64{ 0 }))
-      .quantity_from(mp_units::si::absolute_zero);
-  constexpr hal::nanokelvin one_degree = mp_units::delta<celsius>(1);
+  using namespace mp_units::si::unit_symbols;
+  constexpr hal::nanokelvin one_degree = mp_units::delta<deg_C>(1);
   std::array<hal::byte, 1> degrees{};
   read(hal::value(address::present_temperature), degrees);
-  return zero_celsius + (degrees[0] * one_degree);
+  return hal::zero_celsius + (degrees[0] * one_degree);
 }
 
 hal::microvolts dynamixel::servo::voltage()
