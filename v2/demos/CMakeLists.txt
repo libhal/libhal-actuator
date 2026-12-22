@@ -62,6 +62,13 @@ foreach(demo IN LISTS DEMOS)
         LINK_LIBRARIES startup_code
     )
 
+    # The demos don't print floats, so link picolibc's printf() without them,
+    # which saves about 5 KB. It still prints 64-bit integers, and prints
+    # "*float*" for a float. To print floats, remove this option.
+    target_link_options(${demo} PRIVATE
+        LINKER:--defsym=vfprintf=__l_vfprintf
+    )
+
     target_link_libraries(${demo} PUBLIC
         libhal::libhal
         libhal::util
