@@ -30,15 +30,14 @@ void application()
   using namespace mp_units::angular::unit_symbols;
   constexpr auto mdeg = mp_units::si::milli<mp_units::angular::degree>;
 
-  auto console = resources::console();
-  hal::write(*console, "[rc_servo] Application Starting...\n");
+  std::printf("[rc_servo] Application Starting...\n");
 
   resources::pwm()->frequency(50 * Hz);
   hal::actuator::rc_servo servo(resources::servo_pwm());
 
   while (true) {
     for (auto const degrees : { 0, 45, 90 }) {
-      hal::print<48>(*console, "[rc_servo] hold %d degrees\n", degrees);
+      std::printf("[rc_servo] hold %d degrees\n", degrees);
       servo.position(degrees * deg);
       hal::sleep_for(2s);
     }
@@ -47,7 +46,7 @@ void application()
       servo.position(millidegrees * mdeg);
       hal::sleep_for(50ms);
     }
-    hal::write(*console, "[rc_servo] limp\n");
+    std::printf("[rc_servo] limp\n");
     servo.enable(false);
     hal::sleep_for(2s);
   }
