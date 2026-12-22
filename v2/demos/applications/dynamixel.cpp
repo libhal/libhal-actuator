@@ -57,8 +57,8 @@ void application()
   auto const limits = servo.angle_limits();
   auto const min_degrees = hal::to_degrees(limits.min);
   auto const max_degrees = hal::to_degrees(limits.max);
-  std::printf("[dynamixel] servo %" PRIu8 " is model %" PRIu16 ", from %" PRId64
-              " to %" PRId64 " degrees\n",
+  std::printf("[dynamixel] servo %" PRIu8 " is model %" PRIu16 ", "
+              "from %" PRId64 " to %" PRId64 " degrees\n",
               id,
               hal::value(servo.model()),
               min_degrees.numerical_value_in(deg),
@@ -87,8 +87,9 @@ void application()
         auto const degrees_per_second =
           hal::to_degrees_per_second(servo.speed());
         std::printf(
-          "[dynamixel] at %" PRId64 " degrees, %" PRId64
-          " dps, errors 0x%02" PRIX8 "\n",
+          "[dynamixel] at %" PRId64 " degrees, "
+          "%" PRId64 " dps, "
+          "errors 0x%02" PRIX8 "\n",
           degrees.numerical_value_in(degrees.unit),
           degrees_per_second.numerical_value_in(degrees_per_second.unit),
           servo.error().flags);
@@ -116,9 +117,9 @@ void application()
                            .quantity_from(mp_units::si::ice_point)
                            .numerical_value_in(mp_units::si::degree_Celsius);
     auto const millivolts = hal::to_millivolts(voltage.read());
-    std::printf("[dynamixel] sensors: %" PRId64 " counts (%" PRIu32
-                " per %" PRIu32 " turns), %" PRId64 " dps, %" PRId64
-                " C, %" PRId64 " mV\n",
+    std::printf("[dynamixel] sensors: "
+                "%" PRId64 " counts (%" PRIu32 " per %" PRIu32 " turns), "
+                "%" PRId64 " dps, %" PRId64 " C, %" PRId64 " mV\n",
                 count,
                 scale.counts,
                 scale.revolutions,

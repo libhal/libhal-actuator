@@ -40,10 +40,13 @@ void print_feedback(hal::actuator::rmd_drc& p_drc)
                          .quantity_from(mp_units::si::ice_point)
                          .numerical_value_in(mp_units::si::degree_Celsius);
 
-  std::printf("[rmd_drc] replies=%" PRIu32 " angle=%" PRId64
-              " deg speed=%" PRId64 " dps current=%" PRId64
-              " mA voltage=%" PRId64 " mV temperature=%" PRId64
-              " C low_voltage=%d over_temperature=%d\n",
+  std::printf("[rmd_drc] replies=%" PRIu32 " "
+              "angle=%" PRId64 " deg "
+              "speed=%" PRId64 " dps "
+              "current=%" PRId64 " mA "
+              "voltage=%" PRId64 " mV "
+              "temperature=%" PRId64 " C "
+              "low_voltage=%d over_temperature=%d\n",
               feedback.replies,
               degrees.numerical_value_in(degrees.unit),
               degrees_per_second.numerical_value_in(degrees_per_second.unit),
@@ -127,8 +130,8 @@ void application()
     auto const count = rotation.read();
     auto const hundredths = hal::divide<hal::rounding::round, hal::i64>(
       { .num = count * 100 * scale.revolutions, .den = scale.counts });
-    std::printf("[rmd_drc] rotation %" PRId64 " counts = %" PRId64
-                "/100 turn\n",
+    std::printf("[rmd_drc] rotation %" PRId64 " counts = "
+                "%" PRId64 "/100 turn\n",
                 count,
                 hundredths);
 
@@ -138,8 +141,9 @@ void application()
     auto const degrees_per_second = hal::to_degrees_per_second(speed.read());
     auto const milliamperes = hal::to_milliamperes(current.read());
     auto const millivolts = hal::to_millivolts(voltage.read());
-    std::printf("[rmd_drc] sensors: %" PRId64 " C, %" PRId64 " dps, %" PRId64
-                " mA, %" PRId64 " mV\n",
+    std::printf("[rmd_drc] sensors: "
+                "%" PRId64 " C, %" PRId64 " dps, "
+                "%" PRId64 " mA, %" PRId64 " mV\n",
                 celsius,
                 degrees_per_second.numerical_value_in(degrees_per_second.unit),
                 milliamperes.numerical_value_in(milliamperes.unit),
