@@ -20,7 +20,7 @@ import hal;
 
 import :rc_servo;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 namespace {
 /// A pulse width in whole microseconds, from 0 to 65,535. Servo pulses are a
 /// few milliseconds, and the limit keeps the fixed-point math in 64 bits.
@@ -122,4 +122,4 @@ void rc_servo::send_pulse() const
   // over one million.
   m_pwm.duty_cycle(hal::scale<u32>{ m_pulse * frequency_hz, 1'000'000 });
 }
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2

@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 /**
  * @brief MyActuator RMD-X smart servo with an MC-X motor driver, over CAN
  *
@@ -584,4 +584,4 @@ private:
   /// the driver goes away.
   hal::subscription m_subscription;
 };
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2

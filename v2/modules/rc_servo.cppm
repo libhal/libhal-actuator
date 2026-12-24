@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 /**
  * @brief Hobby RC servo driven by the pulse width of one PWM output
  *
@@ -108,4 +108,4 @@ private:
   /// How far the position offset is shifted right, so it fits in 32 bits
   hal::u8 m_shift;
 };
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2
