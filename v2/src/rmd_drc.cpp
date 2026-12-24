@@ -222,11 +222,14 @@ void rmd_drc::system_control(system p_command)
 
 rmd_drc::feedback_t rmd_drc::feedback() const
 {
+  // The callback can run on another core. If the caller has just seen a reply
+  // arrive, this makes sure that its data is seen too.
+  std::atomic_thread_fence(std::memory_order_acquire);
   while (true) {
     hal::u32 const before = m_sequence;
-    std::atomic_signal_fence(std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     feedback_t const copy = m_feedback;
-    std::atomic_signal_fence(std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     if (((before & 1U) == 0) and (before == m_sequence)) {
       return copy;
     }
@@ -610,7 +613,7 @@ void rmd_drc::callback(hal::can_message const& p_message) noexcept
   auto const reply = data[0];
 
   m_sequence = m_sequence + 1;
-  std::atomic_signal_fence(std::memory_order_seq_cst);
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   // Only copy here. feedback_t decodes the fields when they're read.
   auto const copy_to = [&data](feedback_t::reply_bytes& p_bytes) {
     std::ranges::copy(std::span(data).subspan<1>(), p_bytes.begin());
@@ -638,7 +641,7 @@ void rmd_drc::callback(hal::can_message const& p_message) noexcept
     }
   }
   m_feedback.replies = m_feedback.replies + 1;
-  std::atomic_signal_fence(std::memory_order_seq_cst);
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   m_sequence = m_sequence + 1;
 
   if (reply == m_awaited_reply) {
