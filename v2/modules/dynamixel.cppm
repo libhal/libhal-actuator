@@ -19,6 +19,7 @@ import std;
 import hal;
 
 namespace hal::actuator::inline v2 {
+// TODO(#87): Remove the warning below once this is tested on hardware.
 /**
  * @brief A bus of Robotis Dynamixel servos that speak Protocol 1.0
  *
