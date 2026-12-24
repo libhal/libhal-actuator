@@ -28,7 +28,7 @@ import hal.util;
 
 import :rmd_drc;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 namespace {
 /// CAN ID of motor 0. Motor N sends and receives on this plus N.
 constexpr hal::u32 base_id = 0x140;
@@ -646,4 +646,4 @@ void rmd_drc::callback(hal::can_message const& p_message) noexcept
     m_notifier.notify();
   }
 }
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2

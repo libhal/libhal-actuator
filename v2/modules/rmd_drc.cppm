@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 /**
  * @brief MyActuator RMD smart servo with a DRC motor driver, over CAN
  *
@@ -581,4 +581,4 @@ private:
   /// the driver goes away.
   hal::subscription m_subscription;
 };
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2

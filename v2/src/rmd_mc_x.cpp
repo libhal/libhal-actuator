@@ -28,7 +28,7 @@ import hal.util;
 
 import :rmd_mc_x;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 namespace {
 /// Motor N receives commands on this ID plus N
 constexpr hal::u32 command_base_id = 0x140;
@@ -623,4 +623,4 @@ void rmd_mc_x::callback(hal::can_message const& p_message) noexcept
     m_notifier.notify();
   }
 }
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2

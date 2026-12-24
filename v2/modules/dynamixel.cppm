@@ -18,7 +18,7 @@ import std;
 
 import hal;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 /**
  * @brief A bus of Robotis Dynamixel servos that speak Protocol 1.0
  *
@@ -676,4 +676,4 @@ private:
   hal::u8 m_id;
   hal::byte m_error = 0;
 };
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2

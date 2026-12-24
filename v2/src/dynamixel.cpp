@@ -28,7 +28,7 @@ import hal.util;
 
 import :dynamixel;
 
-namespace hal::actuator {
+namespace hal::actuator::inline v2 {
 namespace {
 /// Instructions to this ID go to every servo, and no servo answers them
 constexpr hal::byte broadcast_id = 0xFE;
@@ -673,4 +673,4 @@ bool dynamixel::servo::error_t::instruction() const
 {
   return hal::bit_is_set<hal::bit_mask::from<6>()>(flags);
 }
-}  // namespace hal::actuator
+}  // namespace hal::actuator::inline v2
