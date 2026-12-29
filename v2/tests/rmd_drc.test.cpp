@@ -143,14 +143,18 @@ private:
   void driver_block() override
   {
   }
-  bool driver_block_for(hal::time_duration p_timeout) override
+  hal::u64 driver_start_timeout(hal::time_duration) override
+  {
+    return 0;
+  }
+  bool driver_block_until(timeout& p_timeout) override
   {
     blocks++;
     if (on_block) {
       on_block();
     } else if (clock != nullptr) {
       clock->ticks += static_cast<hal::u64>(
-        std::chrono::ceil<std::chrono::microseconds>(p_timeout).count());
+        std::chrono::ceil<std::chrono::microseconds>(p_timeout.limit).count());
     }
     return std::exchange(m_notified, false);
   }
