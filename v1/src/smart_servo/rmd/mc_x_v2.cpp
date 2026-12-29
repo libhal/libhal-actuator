@@ -48,7 +48,7 @@ inline hal::u32 motor_id(hal::can_message_finder const& p_message_finder)
 
 hal::ampere rmd_mc_x_v2::feedback_t::current() const noexcept
 {
-  static constexpr auto amps_per_lsb = 0.1_A;
+  static constexpr auto amps_per_lsb = 0.01_A;
   return static_cast<float>(raw_current) * amps_per_lsb;
 }
 
