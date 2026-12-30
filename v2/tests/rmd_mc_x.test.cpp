@@ -980,8 +980,7 @@ void rotation_sensor_test()
     expect(that % -54'000 == count);
     expect(that % 36'000U == scale.counts);
     expect(that % 1U == scale.revolutions);
-    expect(that % -1.5f ==
-           hal::to_revolutions(count, scale).numerical_value_in(rev));
+    expect(-540 * deg == hal::to_microdegrees(count, scale));
   };
 
   "rotation_sensor scale doesn't talk to the motor"_test = []() {
