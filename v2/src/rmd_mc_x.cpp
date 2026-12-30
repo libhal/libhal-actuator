@@ -442,7 +442,7 @@ void rmd_mc_x::wait_for_reply()
       ((leftover_ticks * nanoseconds_per_second) + (frequency - 1)) / frequency;
     auto const nanoseconds =
       (whole_seconds * nanoseconds_per_second) + leftover_nanoseconds;
-    std::ignore = operation.block_for(hal::time_duration(nanoseconds));
+    std::ignore = operation.wait_for(hal::time_duration(nanoseconds));
   }
 }
 

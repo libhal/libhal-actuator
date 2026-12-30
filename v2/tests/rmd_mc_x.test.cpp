@@ -123,10 +123,10 @@ private:
   std::array<hal::can_message const, 1> m_buffer{};
 };
 
-/// The calling context's waiter. block_for() runs `on_block` if set, which
+/// The calling context's waiter. wait_for() runs `on_block` if set, which
 /// can deliver a reply like an interrupt would. Otherwise the whole timeout
 /// passes on the clock.
-class fake_waiter final : public hal::blocking_waiter
+class fake_waiter final : public hal::waiter
 {
 public:
   fake_clock* clock = nullptr;
@@ -138,14 +138,14 @@ private:
   {
     m_notified = true;
   }
-  void driver_block() override
+  void driver_wait() override
   {
   }
   time_point driver_now() override
   {
     return time_point{};
   }
-  bool driver_block_until(time_point p_deadline) override
+  bool driver_wait_until(time_point p_deadline) override
   {
     blocks++;
     if (on_block) {
@@ -171,7 +171,7 @@ private:
 
 fake_waiter waiter;
 
-hal::blocking_waiter& provide_waiter()
+hal::waiter& provide_waiter()
 {
   return waiter;
 }
