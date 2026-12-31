@@ -19,6 +19,7 @@ import std;
 import hal;
 
 namespace hal::actuator::inline v2 {
+// TODO(#88): Remove the warning below once this is tested on hardware.
 /**
  * @brief MyActuator RMD smart servo with a DRC motor driver, over CAN
  *
