@@ -113,7 +113,7 @@ private:
 
 /// The calling context's waiter. sleep_for() moves the clock and runs
 /// `on_sleep`, if set, which can deliver more of a reply.
-class fake_waiter final : public hal::blocking_waiter
+class fake_waiter final : public hal::waiter
 {
 public:
   fake_clock* clock = nullptr;
@@ -124,10 +124,14 @@ private:
   void driver_notify() noexcept override
   {
   }
-  void driver_block() override
+  void driver_wait() override
   {
   }
-  bool driver_block_for(hal::time_duration) override
+  time_point driver_now() override
+  {
+    return time_point{};
+  }
+  bool driver_wait_until(time_point) override
   {
     return false;
   }
@@ -147,7 +151,7 @@ private:
 
 fake_waiter waiter;
 
-hal::blocking_waiter& provide_waiter()
+hal::waiter& provide_waiter()
 {
   return waiter;
 }
