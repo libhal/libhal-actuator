@@ -76,8 +76,7 @@ public:
     std::int64_t raw_multi_turn_angle{ 0 };
     /// 16-bit value containing error flag information
     std::uint16_t raw_error_state{ 0 };
-    /// Current flowing through the motor windings
-    ///  (-2048 <-> 2048 ==> -33A <-> 33A)
+    /// Current flowing through the motor windings (0.01A/LSB)
     std::int16_t raw_current{ 0 };
     /// Rotational velocity of the motor (1 degrees per second (dps)/LSB)
     std::int16_t raw_speed{ 0 };
