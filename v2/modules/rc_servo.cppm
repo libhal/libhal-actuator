@@ -43,7 +43,7 @@ namespace hal::actuator::inline v2 {
  * using namespace mp_units::angular::unit_symbols;
  * pca9685.frequency(50 * Hz);
  * hal::actuator::rc_servo servo(pca9685.channels()[0]);
- * servo.position(45 * deg);  // any integer angle converts exactly
+ * servo.position(90 * deg);  // any integer angle converts exactly
  * ```
  *
  * The output stays low until the first `position()` or `enable(true)`.
@@ -54,15 +54,20 @@ public:
   /**
    * @brief How pulse widths map to positions
    *
-   * Check the servo's documentation. The defaults suit most hobby servos with
-   * a 90 degree range.
+   * The defaults are for a servo that turns 180 degrees with pulses from 1 to
+   * 2 ms. Servos differ, so check the servo's documentation:
+   *
+   * - If it turns 90 degrees with those pulses, set `max_position` to 90
+   *   degrees.
+   * - If it needs shorter and longer pulses to turn 180 degrees, set
+   *   `min_pulse` and `max_pulse`.
    */
   struct settings
   {
     /// The position `min_pulse` moves the servo to
     hal::microdegrees min_position = 0 * mp_units::angular::degree;
     /// The position `max_pulse` moves the servo to
-    hal::microdegrees max_position = 90 * mp_units::angular::degree;
+    hal::microdegrees max_position = 180 * mp_units::angular::degree;
     /// The pulse width for `min_position`
     std::chrono::microseconds min_pulse{ 1000 };
     /// The pulse width for `max_position`

@@ -36,13 +36,13 @@ void application()
   hal::actuator::rc_servo servo(resources::servo_pwm());
 
   while (true) {
-    for (auto const degrees : { 0, 45, 90 }) {
+    for (auto const degrees : { 0, 90, 180 }) {
       std::printf("[rc_servo] hold %d degrees\n", degrees);
       servo.position(degrees * deg);
       hal::sleep_for(2s);
     }
     // 4.5 degrees is 4,500 millidegrees.
-    for (int millidegrees = 90'000; millidegrees >= 0; millidegrees -= 4'500) {
+    for (int millidegrees = 180'000; millidegrees >= 0; millidegrees -= 4'500) {
       servo.position(millidegrees * mdeg);
       hal::sleep_for(50ms);
     }

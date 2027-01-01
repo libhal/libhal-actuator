@@ -82,9 +82,9 @@ void rc_servo_test()
     // Exercise + Verify
     servo.position(0 * deg);
     expect(that % duty_of(1000, 50) == *pwm.duty[1]);
-    servo.position(45 * deg);
-    expect(that % duty_of(1500, 50) == *pwm.duty[1]);
     servo.position(90 * deg);
+    expect(that % duty_of(1500, 50) == *pwm.duty[1]);
+    servo.position(180 * deg);
     expect(that % duty_of(2000, 50) == *pwm.duty[1]);
     expect(not pwm.duty[0].has_value());
   };
@@ -126,7 +126,7 @@ void rc_servo_test()
       rc_servo servo(pwm.channels()[0]);
 
       // Exercise
-      servo.position(90 * deg);
+      servo.position(180 * deg);
 
       // Verify
       expect(that % std::numeric_limits<hal::u16>::max() == *pwm.duty[0]);
@@ -151,7 +151,7 @@ void rc_servo_test()
     // Setup
     fake_pwm16 pwm;
     rc_servo servo(pwm.channels()[0]);
-    servo.position(90 * deg);
+    servo.position(180 * deg);
 
     // Exercise + Verify
     servo.enable(false);
@@ -179,12 +179,12 @@ void rc_servo_test()
     constexpr auto mdeg = mp_units::si::milli<mp_units::angular::degree>;
 
     // Exercise + Verify
-    // 30 degrees is 1333.3 us, 60 degrees is 1666.7 us.
-    servo.position(30 * deg);
-    expect(that % duty_of(1333, 50) == *pwm.duty[0]);
+    // 60 degrees is 1333.3 us, 120 degrees is 1666.7 us.
     servo.position(60 * deg);
+    expect(that % duty_of(1333, 50) == *pwm.duty[0]);
+    servo.position(120 * deg);
     expect(that % duty_of(1667, 50) == *pwm.duty[0]);
-    // 1 millidegree past 0 is 0.011 us, which rounds to no change.
+    // 1 millidegree past 0 is 0.006 us, which rounds to no change.
     servo.position(1 * mdeg);
     expect(that % duty_of(1000, 50) == *pwm.duty[0]);
   };
